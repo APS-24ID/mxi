@@ -6,6 +6,14 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
 
 ## Unreleased -- since 1.3.4
 
+**New**
+- mxi symmetry --reference MODEL: a model of the crystal, PDB or mmCIF,
+  decides the indexing -- of the lattice's indexings in the space group
+  chosen, the one whose intensities best match the model's |F_calc|^2 -- so
+  crystals or structures are aligned with the model and each other from the
+  outset; and the model's space group is taken where the absences cannot tell
+  it from the one chosen (docs/symmetry.md).
+
 **Fixed**
 - mxi merge --d-min and --d-max limited the file but not the summary of the
   merging statistics, which went on to every row scaling had: with --d-min

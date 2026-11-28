@@ -23,6 +23,7 @@
 #include "output.hh"
 #include "parallel.hh"
 #include "processing.hh"
+#include "reference_model.hh"
 #include "refl.hh"
 #include "rflx.hh"
 #include "scale.hh"
@@ -126,6 +127,11 @@ void usage() {
       "                    by mean |E^2-1|\n"
       "  --max-delta D     the lattice's symmetry to D degrees of obliquity "
       "(2)\n"
+      "  --reference M     a model, PDB or mmCIF, of the crystal: of the\n"
+      "                    lattice's indexings, the one whose intensities\n"
+      "                    best match the model's |F_calc|^2, and the model's\n"
+      "                    space group where the absences cannot tell it\n"
+      "                    from the one chosen\n"
       "  -o PATH           where to write: one .rflx (symmetrized.rflx), or "
       "with\n"
       "                    a .refl the DIALS pair, as --output-expt, -refl\n"
@@ -141,7 +147,7 @@ int run_symmetry(int argc, char **argv) {
   const std::set<std::string> known = {
       "--max-delta",        "--threads",     "--no-cosym",    "-o",
       "--same-orientation", "--output-expt", "--output-refl", "--timing",
-      "--small-molecule",   "--scale-p1"};
+      "--small-molecule",   "--scale-p1",    "--reference"};
   std::set<std::string> takes_value = known;
   takes_value.erase("--timing");
   takes_value.erase("--no-cosym");
@@ -571,6 +577,77 @@ int run_symmetry(int argc, char **argv) {
     mxi::print("Reindex operator: %s\n", best->cb_text.c_str());
 
     reindex(experiments, reflections, best->cb, choice.chosen);
+    SpaceGroup chosen = choice.chosen;
+    std::string reference_indexing;
+    double reference_cc = 0.0;
+    if (args.has("--reference")) {
+      // The reference: of the lattice's indexings in this space group, the
+      // one whose intensities best match the model's |F_calc|^2 -- so that
+      // several crystals, or several structures, are aligned with the model
+      // and each other from the outset (Graeme, 27 November).
+      phase("the reference structure");
+      const std::string model = args.value("--reference", "");
+      const P1Intensities m = merge_in_p1(experiments, reflections);
+      const ReferenceResult rr =
+          compare_with_reference(model, experiments[0].crystal->cell(),
+                                 chosen.name(), m.hkl, m.i, m.d);
+      mxi::print("\nReference %s: %s, cell %.3f %.3f %.3f A, %.2f %.2f %.2f "
+                 "deg, %zu atoms\n",
+                 model.c_str(), rr.space_group.c_str(), rr.cell.a, rr.cell.b,
+                 rr.cell.c, rr.cell.alpha, rr.cell.beta, rr.cell.gamma,
+                 rr.atoms);
+      mxi::print("  indexing    CC with |F_calc|^2, %zu reflections, %.2f to "
+                 "%.2f A\n",
+                 rr.reflections, rr.d_max, rr.d_min);
+      for (std::size_t k = 0; k < rr.indexings.size(); ++k)
+        mxi::print("  %-10s  %6.3f%s\n", rr.indexings[k].text.c_str(),
+                   rr.indexings[k].cc, k == 0 ? "  chosen" : "");
+      if (rr.indexings[0].cc < 0.3)
+        mxi::print("  WARNING: the reference agrees poorly with these data "
+                   "in any indexing (best CC %.3f): it may not be this "
+                   "crystal's structure\n",
+                   rr.indexings[0].cc);
+      if (rr.indexings.size() == 1)
+        mxi::print("  the lattice allows no other indexing in %s\n",
+                   chosen.name().c_str());
+      else if (rr.indexings[0].cc - rr.indexings[1].cc < 0.1)
+        mxi::print("  WARNING: the best is not clearly better than the next "
+                   "-- the reference may not be this crystal, or the data "
+                   "twinned\n");
+      const ReferenceIndexing &top = rr.indexings[0];
+      reference_indexing = top.text;
+      reference_cc = top.cc;
+      // The model's space group, where it has this point group and the
+      // absences cannot tell it from the one chosen (P 61 and P 65, say).
+      SpaceGroup group = chosen;
+      if (rr.space_group != chosen.name()) {
+        const bool same_point_group =
+            point_group_of(rr.space_group) == point_group_of(chosen.name());
+        const bool alike =
+            std::find(choice.indistinguishable.begin(),
+                      choice.indistinguishable.end(),
+                      rr.space_group) != choice.indistinguishable.end();
+        if (same_point_group && alike) {
+          group = SpaceGroup::from_name(rr.space_group);
+          mxi::print("  space group %s, the reference's: the absences cannot "
+                     "tell it from %s\n",
+                     rr.space_group.c_str(), chosen.name().c_str());
+        } else {
+          mxi::print("  the reference is in %s, which %s: kept %s\n",
+                     rr.space_group.c_str(),
+                     same_point_group ? "the absences rule out"
+                                      : "has another point group",
+                     chosen.name().c_str());
+        }
+      }
+      const Rotation identity{1, 0, 0, 0, 1, 0, 0, 0, 1};
+      if (top.rotation != identity || group.name() != chosen.name()) {
+        reindex(experiments, reflections, change_of_basis(top.rotation), group);
+        chosen = group;
+        if (top.rotation != identity)
+          mxi::print("  reindexed %s, as the reference\n", top.text.c_str());
+      }
+    }
     const UnitCell after = experiments[0].crystal->cell();
     mxi::print("Cell %.3f %.3f %.3f A, %.3f %.3f %.3f deg\n", after.a, after.b,
                after.c, after.alpha, after.beta, after.gamma);
@@ -613,7 +690,11 @@ int run_symmetry(int argc, char **argv) {
                      "cc_against", "reindex"},
                     {g_name, g_l, g_net, g_cc, g_against, g_cb});
       summary.set("laue_group", json::Value(best->group.name()));
-      summary.set("space_group", json::Value(choice.chosen.name()));
+      summary.set("space_group", json::Value(chosen.name()));
+      if (!reference_indexing.empty()) {
+        summary.set("reference_indexing", json::Value(reference_indexing));
+        summary.set("reference_cc", json::Value(reference_cc));
+      }
       json::Array alike;
       for (const std::string &n : choice.indistinguishable)
         alike.push_back(json::Value(n));

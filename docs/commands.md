@@ -341,6 +341,11 @@ usage: mxi symmetry [options] INTEGRATED_EXPT INTEGRATED_REFL
                     those the absences cannot tell apart chosen between
                     by mean |E^2-1|
   --max-delta D     the lattice's symmetry to D degrees of obliquity (2)
+  --reference M     a model, PDB or mmCIF, of the crystal: of the
+                    lattice's indexings, the one whose intensities
+                    best match the model's |F_calc|^2, and the model's
+                    space group where the absences cannot tell it
+                    from the one chosen
   -o PATH           where to write: one .rflx (symmetrized.rflx), or with
                     a .refl the DIALS pair, as --output-expt, -refl
   --output-expt P   the DIALS pair's experiment list (symmetrized.expt)

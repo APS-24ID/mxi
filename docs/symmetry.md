@@ -180,8 +180,41 @@ correlated with every other's under every rotation of the lattice, the
 matrix's leading eigenvectors, and each crystal reindexed into the first's
 setting. On two crystals of insulin it chose the same coset as dials.cosym
 (`docs/multi-lattice.md`). `--no-cosym` pools them as they are. Sweeps of one
-crystal, sharing one crystal model, are left as they are; a lone sweep
-against a reference is still not done.
+crystal, sharing one crystal model, are left as they are.
+
+## A reference structure: --reference (27 November)
+
+    mxi symmetry integrated.rflx --reference model.pdb      # or model.cif
+
+A model of the crystal settles the ambiguity against the model itself, so that
+crystals -- or structures, a ligand series say -- come out indexed as the model
+is, and as each other, from the outset (Graeme, 27 November: for cases with an
+indexing ambiguity and several structures). After the space group is chosen and
+the data reindexed into its setting, the model is read (PDB, or mmCIF where the
+name ends .cif or .mmcif, by gemmi), its cell checked against the data's --
+edges within 3 per cent, angles within 2 degrees, or refused, saying both -- and
+the data merged in P1 are correlated with the model's |F_calc|^2 (IT92 form
+factors, by direct summation, hydrogens left out) under each of the lattice's
+indexings: its rotations, one of each class the space group and Friedel's law
+cannot tell apart, each named by its simplest member (k,h,-l, not -h-k,k,-l). Up
+to 4000 reflections between 20 and 2.5 A, the data's finest if coarser, drawn
+the same on every platform; intensities and |F_calc|^2 each over their mean in
+ten shells. The best is chosen, and every crystal reindexed by it: after cosym,
+they share one setting, and the reference picks that setting's indexing for all.
+
+The model's space group is taken where it has the point group chosen and the
+absences cannot tell it from that one -- P 61 for P 65, which the absences of
+00l cannot separate -- else kept, saying which. Two warnings: the best not
+clearly better than the next (by 0.1), and the best agreeing poorly (under 0.3)
+-- a wrong model, or a twinned crystal. The summary records the indexing and its
+correlation.
+
+Tested (tests/test_reference_model.cc) with a model in P 61 and data planted
+under the other indexing: found as k,h,-l, correlation 1.000 against 0.286, and
+the change of basis maps every index as the rotation does; data indexed as the
+model keep h,k,l; P 6 2 2, which has the lattice's whole symmetry, offers one
+indexing; a cell 8 per cent longer is refused. On real data it has yet to be
+shown -- the A71EV2AZ crystals against 9FGO the case it was asked for.
 
 ## The resolution limit
 

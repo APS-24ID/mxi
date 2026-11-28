@@ -256,6 +256,21 @@ target_include_directories(mxi_gemmi_mtz SYSTEM PUBLIC
 target_link_libraries(mxi_gemmi_mtz PUBLIC ZLIB::ZLIB mxi_gemmi)
 target_compile_options(mxi_gemmi_mtz PRIVATE -w)
 
+# gemmi's model readers -- PDB and mmCIF -- and the reference structure that
+# mxi symmetry may be given (src/reference_model.cc): libraries of their own,
+# for mxi_symmetry and the tests alone (27 November).
+add_library(mxi_gemmi_model STATIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/gemmi/src/pdb.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/gemmi/src/polyheur.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/gemmi/src/resinfo.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/gemmi/src/mmcif.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/gemmi/src/read_cif.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/gemmi/src/json.cpp)
+target_link_libraries(mxi_gemmi_model PUBLIC mxi_gemmi_mtz)
+target_compile_options(mxi_gemmi_model PRIVATE -w)
+add_library(mxi_reference STATIC src/reference_model.cc)
+target_link_libraries(mxi_reference PUBLIC mxi mxi_gemmi_model)
+
 add_library(mxi_export OBJECT apps/mxi_export.cc)
 target_link_libraries(mxi_export PRIVATE mxi mxi_gemmi_mtz)
 target_compile_options(mxi_export PRIVATE ${MXI_WARNINGS})
@@ -265,7 +280,7 @@ target_link_libraries(mxi_merge PRIVATE mxi mxi_gemmi_mtz)
 target_compile_options(mxi_merge PRIVATE ${MXI_WARNINGS})
 
 add_library(mxi_symmetry OBJECT apps/mxi_symmetry.cc)
-target_link_libraries(mxi_symmetry PRIVATE mxi)
+target_link_libraries(mxi_symmetry PRIVATE mxi mxi_reference)
 target_compile_options(mxi_symmetry PRIVATE ${MXI_WARNINGS})
 add_library(mxi_show OBJECT apps/mxi_show.cc)
 target_link_libraries(mxi_show PRIVATE mxi)
@@ -510,6 +525,7 @@ endif()
 
 add_executable(mxi_tests
   tests/test_allocator.cc
+  tests/test_reference_model.cc
   tests/main.cc
   tests/test_combine.cc
   tests/test_summary_cut.cc
@@ -562,7 +578,8 @@ add_executable(mxi_tests
   tests/test_mask.cc
   tests/test_profile_model.cc
 )
-target_link_libraries(mxi_tests PRIVATE mxi mxi_dext mxi_signal_order mxi_spots)
+target_link_libraries(mxi_tests PRIVATE mxi mxi_dext mxi_signal_order mxi_spots
+                      mxi_reference)
 if(MXI_MIMALLOC)
     # The tests on the allocator the program has.
     target_link_libraries(mxi_tests PRIVATE mimalloc-obj)

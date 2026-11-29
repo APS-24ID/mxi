@@ -229,6 +229,16 @@ the change of basis maps every index as the rotation does; data indexed as the
 model keep h,k,l; P 6 2 2, which has the lattice's whole symmetry, offers one
 indexing; a cell 8 per cent longer is refused. On real data it has yet to be
 shown -- the A71EV2AZ crystals against 9FGO the case it was asked for.
+Status (28 November): available, and under evaluation for robustness by Graeme.
+After the changes above it worked better on the twenty crystals. On the three
+best-matched sets the CC with 9FGO is about 0.63 pooled and about 0.58 for each
+alone -- high for 4000 reflections, and consistent with Pointless in dimple's
+run on the same data: [h,k,l] CC 0.467, [k,h,-l] 0.080, over 35,740 reflections
+to 1.36 A, cell difference 0.8 A. The same shape; mxi's correlation higher for
+the narrower range and the anisotropy taken out. What is still to be learned is
+where it fails: models less like the crystal, twinned data, fewer and weaker
+reflections, a cell further from the model's (docs/outstanding.md item 103).
+
 ## The resolution limit
 
 The CC half limit is the scaling's own (`docs/scaling.md`): the tanh fit of

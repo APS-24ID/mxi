@@ -541,6 +541,14 @@ history on 20 October: four closed, nine rewritten to what is now true.
     sweeps that came out in the wrong symmetry indexed 49 to 78 per cent of
     their strong spots, the good ones 99 per cent. A note when the fraction
     indexed is low would have flagged all four, deciding nothing for the user.
+* **103.** **symmetry -- the reference structure's robustness.** mxi symmetry
+    --reference (docs/symmetry.md, 27 and 28 November) chose the indexing every
+    A71EV2AZ crystal agreed with, alone and pooled, and agrees with Pointless's
+    choice in dimple's run. Graeme is evaluating it further before relying on
+    it: where it fails -- a model less like the crystal (another ligand, another
+    conformation), a twinned crystal, a sweep of few or weak reflections, a cell
+    further from the model's than these, 1 to 2 per cent in c -- and whether the
+    margin's 5 standard errors is the right line for a warning.
 * **96.** **scale -- the calibration's robust columns, where boxes are empty.**
     Noted by Graeme, 15 November: a pathological set, nothing made. (1.4826
     MAD)^2 assumes the deviations vary continuously; where over half a shell's

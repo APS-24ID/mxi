@@ -272,6 +272,13 @@ joined by `mxi combine a.rflx b.rflx ... -o combined.rflx`, then go through
 `mxi symmetry` and `mxi scale` together; `mxi split` takes data sets out
 again, each alone or a chosen few together.
 
+**A model of the crystal**, to settle an indexing ambiguity against it: `mxi
+symmetry combined.rflx --reference model.pdb` (or mmCIF) chooses, of the
+lattice's indexings in the space group found, the one whose intensities best
+match the model's |F_calc|^2, so that crystals or structures come out aligned
+with the model and each other from the outset. New since 1.3.4 and still being
+evaluated for robustness ([`docs/symmetry.md`](docs/symmetry.md)).
+
 The options most often wanted -- every option of every command is in
 [`docs/commands.md`](docs/commands.md):
 
@@ -281,7 +288,7 @@ The options most often wanted -- every option of every command is in
 | `mxi index` | `--d-min D`; `--max-cell A`; `--max-lattices N`; `--no-joint` sweeps indexed apart; `--known-cell a,b,c,α,β,γ` with `--known-space-group NAME` the basis chosen to match a known cell; `--real-space-grid` the basis vectors by the real-space grid search, with a known cell |
 | `mxi refine` | `--static` one crystal setting for the scan; `--scan-varying N` N control points; `--shared-crystal`; `--joint` several sweeps in one fit, where by default each sweep is refined on its own; `--interval DEG` a control point per DEG degrees (10); `--crystal-restraint W` the scan-varying crystal tied to the static one (1e6); `--sample-offset` each crystal's centre of diffraction off the rotation axis, two parameters a lattice |
 | `mxi integrate` | `-g`/`--gpu`; `--d-min D`, `--d-max D`; `--postrefine`; `--summation-only` |
-| `mxi symmetry` | `--max-delta D` the lattice's tolerance; `--no-cosym`; `--small-molecule` every space group with the Patterson group, centrosymmetric, mirrors and glides too, the absences' ties broken by mean \|E²-1\| |
+| `mxi symmetry` | `--max-delta D` the lattice's tolerance; `--no-cosym`; `--small-molecule` every space group with the Patterson group, centrosymmetric, mirrors and glides too, the absences' ties broken by mean \|E²-1\|; `--reference MODEL` the indexing a model of the crystal agrees with (new, under evaluation) |
 | `mxi scale` | `--d-min-auto`, `--d-min D`, `--d-max D`; `--space-group NAME`; `--anomalous`; `--absorption-level low|medium|high`; `--error-model-fit regression|individual`; `--scale-restraint W` each sweep's scale tied to its level (1); `--exclude E:FIRST:LAST` an experiment's images left out, as many as wanted |
 | `mxi correlation` | `--write-clusters`, `--prefix P`; `--html FILE`; `--min-samples N`; `--dimensions N` |
 | `mxi triage` | what the scaled intensities say of twinning, as phenix.xtriage: moments, N(Z), the L test, the twin laws' H-test fractions, a summary ([`docs/triage.md`](docs/triage.md)) |

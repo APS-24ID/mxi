@@ -197,17 +197,31 @@ the data merged in P1 are correlated with the model's |F_calc|^2 (IT92 form
 factors, by direct summation, hydrogens left out) under each of the lattice's
 indexings: its rotations, one of each class the space group and Friedel's law
 cannot tell apart, each named by its simplest member (k,h,-l, not -h-k,k,-l). Up
-to 4000 reflections between 20 and 2.5 A, the data's finest if coarser, drawn
-the same on every platform; intensities and |F_calc|^2 each over their mean in
-ten shells. The best is chosen, and every crystal reindexed by it: after cosym,
-they share one setting, and the reference picks that setting's indexing for all.
+to 4000 reflections between 10 and 3 A, the data's finest if coarser, drawn the
+same on every platform; intensities and |F_calc|^2 each over their mean in ten
+shells. The best is chosen, and every crystal reindexed by it: after cosym, they
+share one setting, and the reference picks that setting's indexing for all.
 
 The model's space group is taken where it has the point group chosen and the
 absences cannot tell it from that one -- P 61 for P 65, which the absences of
-00l cannot separate -- else kept, saying which. Two warnings: the best not
-clearly better than the next (by 0.1), and the best agreeing poorly (under 0.3)
--- a wrong model, or a twinned crystal. The summary records the indexing and its
-correlation.
+00l cannot separate -- else kept, saying which. The margin between the best
+indexing's CC and the next is reported in standard errors, the difference over
+sqrt(2 / n), and a warning given under 5. The summary records the indexing and
+its correlation.
+
+Refined 28 November on Graeme's twenty A71EV2AZ crystals against 9FGO, each
+alone: every one chose h,k,l, by 0.15 to 0.65, but its CC ran from 0.28 to 0.75
+with things that have nothing to do with the indexing -- the c axis (9FGO's is
+78.93 A: the crystal at 78.10 agreed best, 0.75, the two at 76.7 some 0.15 below
+what their B factors alone suggest) and the B factor with its anisotropy (B
+along c* 15 to 30 A^2 below a* and b*; at one c the CC fell from 0.6 at B 32 to
+0.28 at 63). So the data are now normalised for their anisotropy first, by the
+same anisotropic Wilson model the scoring uses (normalise, laue.hh), the model's
+|F_calc|^2 having none; the range is 10 to 3 A by default (--reference-d-max,
+--reference-d-min) -- coarser the bulk solvent the model lacks decides the
+agreement, finer the cell's differences and the B factors; and the warning is on
+the margin's significance, where it had been on a CC under 0.3, which those
+crystals showed varies for reasons apart from whether the choice is right.
 
 Tested (tests/test_reference_model.cc) with a model in P 61 and data planted
 under the other indexing: found as k,h,-l, correlation 1.000 against 0.286, and
@@ -215,7 +229,6 @@ the change of basis maps every index as the rotation does; data indexed as the
 model keep h,k,l; P 6 2 2, which has the lattice's whole symmetry, offers one
 indexing; a cell 8 per cent longer is refused. On real data it has yet to be
 shown -- the A71EV2AZ crystals against 9FGO the case it was asked for.
-
 ## The resolution limit
 
 The CC half limit is the scaling's own (`docs/scaling.md`): the tanh fit of

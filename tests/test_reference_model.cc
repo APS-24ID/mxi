@@ -90,6 +90,10 @@ TEST(the_reference_finds_data_indexed_the_other_way_round) {
   check::is_true(r.indexings[0].text == "k,h,-l", "the planted one");
   check::close(r.indexings[0].cc, 1.0, 1e-6, "the planted one agrees exactly");
   check::is_true(r.indexings[1].cc < 0.5, "the other does not");
+  check::is_true(r.d_max <= 10.0 && r.d_min >= 3.0,
+                 "10 to 3 A by default");
+  check::is_true(reference_margin_sigmas(r) > 20.0,
+                 "the margin many standard errors");
   // Reindexed by its change of basis, every index is where the rotation
   // takes it: so the data then agree with the model as indexed.
   const ChangeOfBasis cb = change_of_basis(r.indexings[0].rotation);

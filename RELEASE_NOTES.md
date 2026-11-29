@@ -12,7 +12,9 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
   chosen, the one whose intensities best match the model's |F_calc|^2 -- so
   crystals or structures are aligned with the model and each other from the
   outset; and the model's space group is taken where the absences cannot tell
-  it from the one chosen (docs/symmetry.md).
+  it from the one chosen. Compared over 10 to 3 A, the intensities normalised
+  for their anisotropy first, the margin reported in standard errors
+  (docs/symmetry.md).
 
 **Fixed**
 - mxi merge --d-min and --d-max limited the file but not the summary of the

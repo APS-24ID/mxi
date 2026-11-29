@@ -123,13 +123,11 @@ ChangeOfBasis change_of_basis(const Rotation &rotation) {
   return cb;
 }
 
-ReferenceResult compare_with_reference(const std::string &path,
-                                       const UnitCell &data_cell,
-                                       const std::string &data_group,
-                                       const std::vector<Miller> &hkl,
-                                       const std::vector<double> &intensity,
-                                       const std::vector<double> &d,
-                                       double d_min, std::size_t sample) {
+ReferenceResult compare_with_reference(
+    const std::string &path, const UnitCell &data_cell,
+    const std::string &data_group, const std::vector<Miller> &hkl,
+    const std::vector<double> &intensity, const std::vector<double> &d,
+    double d_min, double d_max, std::size_t sample) {
   gemmi::Structure st = read_model(path);
   if (st.models.empty())
     throw std::runtime_error("the reference " + path + " has no model");
@@ -167,17 +165,17 @@ ReferenceResult compare_with_reference(const std::string &path,
     throw std::runtime_error(why);
   }
 
-  // The reflections to compare: 20 A to d_min (not finer than the data's),
+  // The reflections to compare: d_max to d_min (not finer than the data's),
   // a sample of them, drawn the same on every platform.
   const double finest = std::max(d_min, *std::min_element(d.begin(), d.end()));
   std::vector<std::size_t> rows;
   for (std::size_t k = 0; k < hkl.size(); ++k)
-    if (d[k] <= 20.0 && d[k] >= finest)
+    if (d[k] <= d_max && d[k] >= finest)
       rows.push_back(k);
   if (rows.size() < 100)
-    throw std::runtime_error("too few reflections between 20 A and " +
-                             std::to_string(finest) +
-                             " A to compare with the reference");
+    throw std::runtime_error(
+        "too few reflections between " + std::to_string(d_max) + " A and " +
+        std::to_string(finest) + " A to compare with the reference");
   std::mt19937 rng(20261127);
   portable_shuffle(rows.begin(), rows.end(), rng);
   if (rows.size() > sample)
@@ -244,6 +242,13 @@ ReferenceResult compare_with_reference(const std::string &path,
                      return a.cc > b.cc;
                    });
   return out;
+}
+
+double reference_margin_sigmas(const ReferenceResult &r) {
+  if (r.indexings.size() < 2 || r.reflections == 0)
+    return 0.0;
+  return (r.indexings[0].cc - r.indexings[1].cc) /
+         std::sqrt(2.0 / static_cast<double>(r.reflections));
 }
 
 } // namespace mxi

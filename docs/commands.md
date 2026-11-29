@@ -346,6 +346,8 @@ usage: mxi symmetry [options] INTEGRATED_EXPT INTEGRATED_REFL
                     best match the model's |F_calc|^2, and the model's
                     space group where the absences cannot tell it
                     from the one chosen
+  --reference-d-max D, --reference-d-min D
+                    the range compared with it (10, 3 A)
   -o PATH           where to write: one .rflx (symmetrized.rflx), or with
                     a .refl the DIALS pair, as --output-expt, -refl
   --output-expt P   the DIALS pair's experiment list (symmetrized.expt)

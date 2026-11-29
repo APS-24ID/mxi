@@ -132,6 +132,8 @@ void usage() {
       "                    best match the model's |F_calc|^2, and the model's\n"
       "                    space group where the absences cannot tell it\n"
       "                    from the one chosen\n"
+      "  --reference-d-max D, --reference-d-min D\n"
+      "                    the range compared with it (10, 3 A)\n"
       "  -o PATH           where to write: one .rflx (symmetrized.rflx), or "
       "with\n"
       "                    a .refl the DIALS pair, as --output-expt, -refl\n"
@@ -145,9 +147,13 @@ void usage() {
 
 int run_symmetry(int argc, char **argv) {
   const std::set<std::string> known = {
-      "--max-delta",        "--threads",     "--no-cosym",    "-o",
-      "--same-orientation", "--output-expt", "--output-refl", "--timing",
-      "--small-molecule",   "--scale-p1",    "--reference"};
+      "--max-delta",        "--threads",
+      "--no-cosym",         "-o",
+      "--same-orientation", "--output-expt",
+      "--output-refl",      "--timing",
+      "--small-molecule",   "--scale-p1",
+      "--reference",        "--reference-d-max",
+      "--reference-d-min"};
   std::set<std::string> takes_value = known;
   takes_value.erase("--timing");
   takes_value.erase("--no-cosym");
@@ -587,10 +593,15 @@ int run_symmetry(int argc, char **argv) {
       // and each other from the outset (Graeme, 27 November).
       phase("the reference structure");
       const std::string model = args.value("--reference", "");
-      const P1Intensities m = merge_in_p1(experiments, reflections);
-      const ReferenceResult rr =
-          compare_with_reference(model, experiments[0].crystal->cell(),
-                                 chosen.name(), m.hkl, m.i, m.d);
+      // Normalised for their anisotropy, as the scoring's are: the model's
+      // |F_calc|^2 has none (Graeme, 28 November).
+      P1Intensities m = merge_in_p1(experiments, reflections, nullptr,
+                                    !reflections.has("inverse_scale_factor"));
+      normalise(m, 200);
+      const ReferenceResult rr = compare_with_reference(
+          model, experiments[0].crystal->cell(), chosen.name(), m.hkl, m.i, m.d,
+          args.number("--reference-d-min", 3.0),
+          args.number("--reference-d-max", 10.0));
       mxi::print("\nReference %s: %s, cell %.3f %.3f %.3f A, %.2f %.2f %.2f "
                  "deg, %zu atoms\n",
                  model.c_str(), rr.space_group.c_str(), rr.cell.a, rr.cell.b,
@@ -602,18 +613,18 @@ int run_symmetry(int argc, char **argv) {
       for (std::size_t k = 0; k < rr.indexings.size(); ++k)
         mxi::print("  %-10s  %6.3f%s\n", rr.indexings[k].text.c_str(),
                    rr.indexings[k].cc, k == 0 ? "  chosen" : "");
-      if (rr.indexings[0].cc < 0.3)
-        mxi::print("  WARNING: the reference agrees poorly with these data "
-                   "in any indexing (best CC %.3f): it may not be this "
-                   "crystal's structure\n",
-                   rr.indexings[0].cc);
-      if (rr.indexings.size() == 1)
+      if (rr.indexings.size() == 1) {
         mxi::print("  the lattice allows no other indexing in %s\n",
                    chosen.name().c_str());
-      else if (rr.indexings[0].cc - rr.indexings[1].cc < 0.1)
-        mxi::print("  WARNING: the best is not clearly better than the next "
-                   "-- the reference may not be this crystal, or the data "
-                   "twinned\n");
+      } else {
+        const double z = reference_margin_sigmas(rr);
+        mxi::print("  margin %.3f, %.1f standard errors\n",
+                   rr.indexings[0].cc - rr.indexings[1].cc, z);
+        if (z < 5.0)
+          mxi::print("  WARNING: the best is not clearly better than the next "
+                     "-- the reference may not be this crystal, or the data "
+                     "twinned\n");
+      }
       const ReferenceIndexing &top = rr.indexings[0];
       reference_indexing = top.text;
       reference_cc = top.cc;

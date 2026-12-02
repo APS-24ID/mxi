@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mxi"
-version = "1.3.4"
+version = "1.3.5"
 description = "Fast data processing for macromolecular crystallography: NXmx images to scaled and merged intensities, on the CPU or a GPU, with an interface and a viewer"
 # PyPI's page: mxi, the package it is now (python/PYPI.md); README.md is
 # mxeq's own documentation (26 November).

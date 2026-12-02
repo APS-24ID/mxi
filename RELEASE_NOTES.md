@@ -4,7 +4,7 @@ Newest first. Each release lists first what changes results or commands -- a
 default changed, an option renamed or gone -- then what is new, then what is
 fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
 
-## Unreleased -- since 1.3.4
+## Unreleased -- since 1.3.4, for 1.3.5
 
 **Changed: results, where a pixel exceeds the trusted range**
 - The detector's trusted range is applied (github.com/graeme-winter/mxi/issues/1).

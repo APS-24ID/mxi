@@ -9,3 +9,6 @@ mxi_*.log
 # compiled install_cuda.py had been committed, and every run rewrote it).
 __pycache__/
 *.pyc
+
+# test data fetched by scripts/fetch-test-data.sh, from GitHub release assets
+test-data/

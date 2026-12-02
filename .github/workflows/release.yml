@@ -356,8 +356,12 @@ jobs:
   # pip takes them only with --pre (Graeme: straight to PyPI). An upload is
   # for ever -- a version once on PyPI cannot be uploaded again, even
   # deleted. Counted and checked (twine check --strict) before uploading.
+  # graeme-winter/mxi only, where the publishers and environments are: the
+  # same workflow runs in APS-24ID/mxi, which makes its own GitHub releases
+  # and snapshot but whose PyPI jobs could only fail -- skipped there instead
+  # (Graeme, 1 December).
   pypi:
-    if: github.ref_type != 'branch'
+    if: github.ref_type != 'branch' && github.repository == 'graeme-winter/mxi'
     needs: [release]
     runs-on: ubuntu-latest
     environment: pypi
@@ -385,7 +389,7 @@ jobs:
           packages-dir: upload/
 
   pypi-cuda:
-    if: github.ref_type != 'branch'
+    if: github.ref_type != 'branch' && github.repository == 'graeme-winter/mxi'
     needs: [release]
     runs-on: ubuntu-latest
     environment: pypi-cuda

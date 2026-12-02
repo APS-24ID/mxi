@@ -148,6 +148,14 @@ unless asked to raise the limit, which the CUDA wheels may want. mxi and
 mxi-cuda install the same mxi command and Python packages: one or the other in
 an environment, not both.
 
+The workflow runs in two repositories: graeme-winter/mxi and APS-24ID/mxi.
+Both build, test and make their own GitHub releases and snapshot; only
+graeme-winter/mxi publishes to PyPI. The pypi and pypi-cuda jobs run only
+where `github.repository` is graeme-winter/mxi, as only there are the
+publishers and environments set up, and are skipped in APS-24ID/mxi rather
+than failing (1 December). A repository renamed or moved needs that name
+changed in release.yml, as well as its publishers on PyPI.
+
 ## macOS
 
 The binaries are not signed, so macOS blocks them once downloaded. Clear the

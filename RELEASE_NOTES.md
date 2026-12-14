@@ -6,6 +6,18 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
 
 ## Unreleased -- since 1.3.5
 
+**Changed: results, at the ends of the scan**
+- mxi integrate predicts past each end of the scan, as far as a box could
+  reach back in, and integrates the partials there: a reflection centred a
+  little before the first image or after the last was not predicted at all,
+  though its tail was on the image -- unmeasured, and its pixels open to a
+  neighbour's background. Their boxes are cut to the scan and their
+  partiality is under a half; most are small tails, which scaling's partiality
+  cut leaves out. On a 300 image insulin sweep, 500 reflections more and the
+  other 20999 unchanged; scaled, 48 observations more, R merge unchanged.
+  DIALS pads its prediction too, by a degree (docs/integration.md, "The ends
+  of the scan"). mxi foreground the same.
+
 **New**
 - mxi-view --pixels, and a Pixels box in the viewer: where a file keeps its
   shoeboxes (spot finding's, or integration's with --save-shoeboxes), each

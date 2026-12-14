@@ -119,7 +119,8 @@ Choosing a few of them:
    than DIALS's.
 2. **Prediction.** Every reflection's crossings of the Ewald sphere, once per
    turn on a sweep of more than one, with a scan-varying crystal looked up at
-   each reflection's own position in the scan.
+   each reflection's own position in the scan -- and past the scan's ends, for
+   the partials there ("The ends of the scan", below).
 3. **Boxes.** A shoebox around each prediction: foreground within `--n-sigma`
    in Kabsch's (eps1, eps2, eps3) frame, the box `--box-scale` times wider for
    the background.
@@ -432,6 +433,61 @@ taken, and said; `--one-pass` insists. The two passes so chosen are
 30 degree insulin set one pass 0.40 GB predicted against 0.34 held, two 0.16
 against 0.16.
 
+## The ends of the scan (December 2026)
+
+A reflection centred a little before the first image still has its tail on
+it: a partial that can be measured. Until December 2026 it was not predicted
+at all, prediction stopping at the scan's angles, so it was neither integrated
+nor masked -- a neighbour's box could take its pixels for background -- and
+likewise after the last image (Graeme, noticing reflections missing on the
+first frames).
+
+So mxi integrate predicts past each end of the scan (`PredictOptions::padding`)
+as far as a box could reach back in: the rotation half-width of the widest box
+it keeps, n_sigma sigma_m over the smallest |zeta| allowed (`--min-zeta`), no
+more than half of `--max-images`, and an image for rounding the box out to
+whole images (`prediction_padding`, `src/mask.hh`). That is 6 degrees at
+sigma_m 0.1 and the defaults; DIALS pads by a fixed degree
+(`prediction.padding`), which leaves out the reflections near the axis whose
+boxes reach further. A box is cut to the scan as any box is, its partiality the
+part of its rocking curve inside -- under a half, the centre being outside.
+Those whose boxes do not reach are dropped without being counted. With
+`--first-image` and `--last-image`, only at an end of the range that is the
+scan's own: a slice's reflections are those centred in it, so slices integrated
+apart do not share one. Sweeps are each a scan, though: two that meet in angle
+(as `mxi split` makes them of one) each integrate their part of a reflection
+centred across the join, two partials on different images, as DIALS does with
+two sweeps. `mxi foreground` predicts the same way.
+
+Nothing inside the scan moves: the predictions there are the same, field by
+field, padded or not, and a test holds it, as another holds the padding's to
+what a scan a degree longer predicts. On the 300 image insulin sweep: 500
+reflections more, 248 before the start and 252 after the end, their partiality
+0.065 at the median and 54 of them 0.4 or more; the other 20999 integrated to
+the same bits, nothing in this sweep overlapping. Scaled, 48 observations more
+and 6 unique reflections, R merge, R meas and CC half unchanged.
+
+The prediction itself: `emit_turns` now enumerates every turn of a crossing
+that lands in the scan and its padding -- the turn before the one first found,
+on a sweep of several turns, is the crossing just before the start -- and
+`build` no longer wraps an angle outside the scan back into it. Unpadded, a
+static crystal's predictions are as they were, field by field, on every test
+geometry. A scan-varying crystal's are not, on a scan of a turn or nearly: the
+wrap had been wrong there. The next turn's crossing, converged a little past
+the end of the scan with the crystal from the end, came back into the first
+turn beside the first turn's own -- 22580 crossings of 6.7 million predicted
+twice on 400 degrees with the crystal turning 3 -- and on a scan just short of
+a turn, a crossing just past the end was put at the start, where with the
+crystal from the start it does not cross (1032 on 359.5 degrees, missing the
+sphere by up to 24.6 degrees). Those are gone and nothing else moved: every
+crossing in the scan near one of them is still predicted. A scan of less than
+a turn, as the insulin sweep, is untouched.
+
+Comparing them showed something older: three passes of the scan-varying
+iteration leave a prediction off the sphere, for the crystal at its own image,
+by a ten-thousandth of a degree typically and by 0.04 degrees at worst, near
+the axis (on 359.5 degrees with the crystal turning 1). Not changed here.
+
 ## Near the rotation axis: --min-zeta
 
 A reflection's extent in phi goes as 1/|zeta|, so those nearest the rotation
@@ -624,7 +680,9 @@ in DIALS's convention 16 is `BackgroundUsed`.
 Standard output is for results; warnings and errors go to standard error, and
 both go to `mxi_integrate.log` in the working directory, in order. A run says
 what profile model it used and where the images came from, how many
-reflections it predicted and why any were not integrated, and how many
+reflections it predicted in the scan, how many of them it integrates and the
+partials centred outside the scan it integrates besides, why any were not
+integrated, and how many
 reference profiles it learned; then two tables, modelled on the summaries
 `dials.integrate` prints and limited to what is measured here:
 
@@ -650,8 +708,8 @@ Two numbers are defined so as to be read beside DIALS', and one is not:
   judge predicted positions by, and the wrong one to set beside DIALS'.
 * **Partially recorded** counts reflections whose partiality is below 0.99. It is
   not DIALS' count, which is several times larger: DIALS splits a reflection
-  crossing one of its job boundaries into separate partial rows, and counts
-  reflections running off the ends of the scan.
+  crossing one of its job boundaries into separate partial rows. Both count
+  reflections running off the ends of the scan, mxi since December 2026.
 
 With `--timing`, memory by what holds it (22 November, after a crowded 900
 images -- c 200 A, sigma_m 0.17 degrees on 0.2 degree images -- peaked at 25 GB,

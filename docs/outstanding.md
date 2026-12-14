@@ -219,6 +219,11 @@ history on 20 October: four closed, nine rewritten to what is now true.
   ends among 200,000 fully recorded, 0.1 degree images on 360 degrees having
   almost no others. Open: it needs data with real partials, wider images or a
   short sweep.
+  December 2026: integration now predicts past the scan's ends and integrates
+  the partials centred outside it (docs/integration.md, "The ends of the
+  scan"), each under a half recorded: on the 300 image sweep 500 more, 54 of
+  them at 0.4 or more and so through scaling's cut. More partials at the ends
+  to measure this with, and more to be biased by it.
 * **2.** **correctness -- Reflections cut by a gap come out a few per cent high** (by gaps masked on purpose: +2 at a tenth cut, +6 at a third; a third less at --grid-points 6, now the default); with real gaps, mixed. First recorded as gap-crossing reflections about 3 per cent low, 3.4 by
    symmetry equivalents in scaling; the suspect is profile learning from
    reflections that are themselves cut. `docs/integration.md`, open questions.

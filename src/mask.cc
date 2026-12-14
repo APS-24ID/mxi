@@ -143,6 +143,16 @@ bool integration_bbox(const Experiment &e, const Prediction &p,
   return true;
 }
 
+double prediction_padding(const MaskOptions &options, const Scan &scan) {
+  const double width = std::fabs(scan.osc_width);
+  double half =
+      0.5 * static_cast<double>(std::max(options.max_images, 0)) * width;
+  if (options.min_zeta > 0.0)
+    half =
+        std::fmin(half, options.n_sigma * options.sigma_m / options.min_zeta);
+  return std::fmax(half, 0.0) + width;
+}
+
 namespace {
 
 // Which voxels of the box `bbox` lie inside reflection p's foreground region,

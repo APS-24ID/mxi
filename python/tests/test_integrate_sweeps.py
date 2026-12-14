@@ -155,7 +155,15 @@ def test_two_sweeps_integrate_as_the_sweep_whole_does(tmp_path):
     for i, x in enumerate(models["experiment"]):
         assert set(imageset_ids[ids == i].tolist()) == {x["imageset"]}
     zc = np.asarray(two.columns["xyzcal.px"], float).reshape(-1, 3)[:, 2]
-    assert np.all(zc[ids == 0] <= SPLIT + 1e-6) and np.all(zc[ids == 1] >= SPLIT - 1e-6)
+    # Each sweep's boxes in its own images. A reflection centred across the
+    # split is a partial of both, each its own sweep's: integration predicts
+    # past a scan's ends, for the partials there (docs/integration.md, "The
+    # ends of the scan"), and each half is a scan. Under a half recorded.
+    bb = np.asarray(two.columns["bbox"]).reshape(-1, 6)
+    part = np.asarray(two.columns["partiality"], float).ravel()
+    assert np.all(bb[ids == 0, 5] <= SPLIT) and np.all(bb[ids == 1, 4] >= SPLIT)
+    across = ((ids == 0) & (zc > SPLIT)) | ((ids == 1) & (zc < SPLIT))
+    assert across.sum() > 0 and np.all(part[across] < 0.5)
     assert not os.path.exists(
         tmp_path / "two.refl.sweep0.refl"
     )  # the parts tidied away

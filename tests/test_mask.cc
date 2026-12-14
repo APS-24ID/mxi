@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "../src/integrate.hh"
 #include "../src/mask.hh"
 #include "../src/predict.hh"
 #include "check.hh"
@@ -546,6 +547,52 @@ TEST(a_neighbours_foreground_is_marked_overlapped_and_nothing_else) {
       break;
   }
   check::is_true(tried == 20, "enough pairs");
+}
+
+TEST(the_padding_reaches_every_box_that_reaches_the_scan) {
+  // prediction_padding is how far past the scan's ends integration predicts:
+  // far enough that every reflection whose box reaches back into the scan is
+  // predicted, which is what the partials on the first and last images need.
+  // Predicted twenty degrees out, every box that reaches the scan must be
+  // centred within it; and those that do reach are cut to the scan, partials.
+  const Experiment e = masking_experiment();
+  MaskOptions options = options_for();
+  options.box_scale = 1.9;
+  const double pad = prediction_padding(options, e.scan);
+  check::close(pad, 3.0 * 0.098 / 0.05 + 0.1, 1e-12,
+               "n_sigma sigma_m over the smallest zeta, and an image");
+  MaskOptions few = options;
+  few.max_images = 20;
+  check::close(prediction_padding(few, e.scan), 1.1, 1e-12,
+               "no more than half of max_images, and an image");
+
+  PredictOptions wide;
+  wide.d_min = 2.0;
+  wide.padding = 20.0;
+  const double reach = pad / e.scan.osc_width;
+  std::size_t reached = 0, beyond = 0, first_image = 0;
+  for (const Prediction &p : predict(e, wide)) {
+    if (p.z >= e.scan.z_first() && p.z <= e.scan.z_last())
+      continue;
+    std::int32_t bbox[6];
+    if (!integration_bbox(e, p, options, bbox))
+      continue;
+    ++reached;
+    if (p.z < e.scan.z_first() - reach || p.z > e.scan.z_last() + reach)
+      ++beyond;
+    check::is_true(bbox[4] >= 0 && bbox[5] <= 400, "the box cut to the scan");
+    const double zeta = kabsch_frame(e, p.s1).zeta;
+    const double part =
+        partiality(e.scan, p.phi, zeta, options.sigma_m, bbox[4], bbox[5]);
+    check::is_true(part > 0.0 && part < 0.5,
+                   "centred outside its box: less than half recorded");
+    if (p.z < 0.0 && p.z > -1.0 && bbox[4] == 0)
+      ++first_image;
+  }
+  check::is_true(reached > 20, "partials centred outside the scan");
+  check::equal(static_cast<std::int64_t>(beyond), 0,
+               "boxes reaching the scan from beyond the padding");
+  check::is_true(first_image > 0, "one centred in the image before the first");
 }
 
 } // namespace mxi

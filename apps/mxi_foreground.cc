@@ -8,6 +8,7 @@
 // values would be worse than none: what this shows is WHERE the model says the
 // signal is, drawn over the real image by the viewer.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -184,8 +185,18 @@ int run_foreground(int argc, char **argv) {
 
     PredictOptions predict_options;
     predict_options.d_min = args.number("--d-min", 0.0);
+    // Past the scan's ends as far as a box reaches back in, as mxi integrate
+    // predicts: the partials there have foregrounds on its first and last
+    // images. Those whose boxes do not reach are left out unremarked.
+    predict_options.padding = prediction_padding(options, e.scan);
     const std::vector<Prediction> predictions = predict(e, predict_options);
-    mxi::print("%zu reflections predicted\n", predictions.size());
+    const auto padded = [&](const Prediction &p) {
+      return p.z < e.scan.z_first() || p.z > e.scan.z_last();
+    };
+    const std::size_t in_scan = static_cast<std::size_t>(
+        std::count_if(predictions.begin(), predictions.end(),
+                      [&](const Prediction &p) { return !padded(p); }));
+    mxi::print("%zu reflections predicted\n", in_scan);
 
     // An image range, because a whole sweep of shoeboxes does not fit in
     // memory and is not what anyone looks at. A thousand images of insulin at
@@ -201,12 +212,22 @@ int run_foreground(int argc, char **argv) {
     std::vector<std::array<std::int32_t, 6>> bboxes;
     std::size_t skipped_zeta = 0, skipped_box = 0, skipped_range = 0;
     for (const Prediction &p : predictions) {
-      if (p.z < first_image || p.z > last_image) {
-        ++skipped_range;
+      // One of the padding's is kept only past an end of the range that is
+      // the scan's own end, and is counted only if it is kept.
+      const bool outside = padded(p);
+      const bool before =
+          p.z < first_image && !(outside && first_image <= e.scan.z_first());
+      const bool after =
+          p.z > last_image && !(outside && last_image >= e.scan.z_last());
+      if (before || after) {
+        if (!outside)
+          ++skipped_range;
         continue;
       }
       Shoebox box;
       if (!build_shoebox(e, p, options, &box)) {
+        if (outside)
+          continue;
         const KabschFrame frame = kabsch_frame(e, p.s1);
         if (!frame.valid || std::fabs(frame.zeta) < options.min_zeta) {
           ++skipped_zeta;

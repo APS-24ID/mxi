@@ -113,6 +113,15 @@ bool integration_bbox(const Experiment &e, const Prediction &p,
                       const MaskOptions &options, std::int32_t bbox[6],
                       BoxRejection *why = nullptr);
 
+//: How far beyond either end of the scan, in degrees, a reflection's centre
+//: can lie with its box, as integration_bbox makes it, still reaching back
+//: in: the rotation half-width of the widest box it keeps -- n_sigma sigma_m
+//: over the smallest |zeta| it allows, and no more than half of max_images --
+//: and an image more for the box's rounding out to whole images. What to give
+//: PredictOptions::padding, so that the partials at the scan's ends are
+//: predicted.
+double prediction_padding(const MaskOptions &options, const Scan &scan);
+
 //: A shoebox for that box, with the mask marking which voxels are inside the
 //: region: Valid | Foreground inside, Valid | Background outside. Background
 //: zero; values zero too, unless zero_pixels is false -- for a caller about to

@@ -70,7 +70,9 @@ threaded.
 **Prediction** (`src/predict.hh`): a reciprocal lattice point carried round
 the rotation axis crosses the Ewald sphere where |r0|^2 + 2 s0 . R(phi) r0 = 0,
 which about the axis is B cos(phi) + C sin(phi) + A0 = 0: closed form, one atan2
-and one acos, two roots, no iteration.
+and one acos, two roots, no iteration. Integration predicts past the scan's
+ends as well (`PredictOptions::padding`), as far as a box can reach back in,
+for the partials on the first and last images.
 
 ## Integration -- `mxi integrate` (`docs/integration.md`)
 

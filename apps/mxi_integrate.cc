@@ -1440,23 +1440,53 @@ int run_integrate(int argc, char **argv) {
     const double t_predict_start = now_wall();
     // Each lattice's, with its own crystal: the lattices of a sweep integrated
     // in one pass over its images (docs/multi-lattice.md).
+    //
+    // Past the ends of the scan too, as far as a box could reach back in
+    // (prediction_padding): a reflection centred a little before the first
+    // image still has its tail on it, a partial to measure, and was not
+    // predicted at all. Those whose boxes do not reach are dropped below,
+    // unremarked, and so are any beyond an end of --first-image and
+    // --last-image that is not the scan's own, where a reflection belongs to
+    // the slice its centre is in.
     std::vector<std::vector<Prediction>> lattice_predictions;
-    for (std::size_t l = 0; l < n_lattices; ++l)
-      lattice_predictions.push_back(predict(experiments[l], predict_options));
+    for (std::size_t l = 0; l < n_lattices; ++l) {
+      PredictOptions lattice_options = predict_options;
+      lattice_options.padding =
+          prediction_padding(lattice_masks[l], experiments[l].scan);
+      lattice_predictions.push_back(predict(experiments[l], lattice_options));
+    }
     t_predict = now_wall() - t_predict_start;
     // As frames' array indices, the scan's own by default: a scan from image
     // 151 begins at frame 150.
     const double first_image = args.number("--first-image", e.scan.z_first());
     const double last_image = args.number("--last-image", e.scan.z_last());
+    // Whether a prediction is one of the padding's, centred outside the scan;
+    // and whether it is outside the image range, unless it is one of the
+    // padding's at an end of the range that is the scan's own.
+    const auto padded = [](const Experiment &x, const Prediction &p) {
+      return p.z < x.scan.z_first() || p.z > x.scan.z_last();
+    };
+    const auto out_of_range = [&](const Experiment &x, const Prediction &p) {
+      if (p.z < first_image)
+        return !(padded(x, p) && first_image <= x.scan.z_first());
+      if (p.z > last_image)
+        return !(padded(x, p) && last_image >= x.scan.z_last());
+      return false;
+    };
     {
       std::size_t total = 0;
-      for (const auto &list : lattice_predictions)
-        total += list.size();
+      std::vector<std::size_t> in_scan(n_lattices, 0);
+      for (std::size_t l = 0; l < n_lattices; ++l) {
+        for (const Prediction &p : lattice_predictions[l])
+          if (!padded(experiments[l], p))
+            ++in_scan[l];
+        total += in_scan[l];
+      }
       mxi::print("Predicted %zu reflections", total);
       if (n_lattices > 1) {
         mxi::print(" of %zu lattices:", n_lattices);
-        for (const auto &list : lattice_predictions)
-          mxi::print(" %zu", list.size());
+        for (const std::size_t n : in_scan)
+          mxi::print(" %zu", n);
       }
       mxi::print("\n");
     }
@@ -1482,17 +1512,22 @@ int run_integrate(int argc, char **argv) {
     const double t_boxes_start = now_wall();
     std::vector<Planned> planned;
     std::map<std::string, std::size_t> refused;
-    std::size_t outside_range = 0;
+    std::size_t outside_range = 0, partials_outside = 0;
     for (std::size_t l = 0; l < n_lattices; ++l) {
       const Experiment &le = experiments[l];
       for (const Prediction &p : lattice_predictions[l]) {
-        if (p.z < first_image || p.z > last_image) {
-          ++outside_range;
+        // The padding's are counted only when they are integrated: predicted
+        // for the part of them inside the scan, which most have not.
+        const bool outside = padded(le, p);
+        if (out_of_range(le, p)) {
+          if (!outside)
+            ++outside_range;
           continue;
         }
         if (d_max > 0.0 && le.crystal &&
             resolution(*le.crystal, p.h, p.k, p.l) > d_max) {
-          ++refused["lower resolution than --d-max"];
+          if (!outside)
+            ++refused["lower resolution than --d-max"];
           continue;
         }
         Planned item;
@@ -1500,9 +1535,12 @@ int run_integrate(int argc, char **argv) {
         item.lattice = static_cast<std::uint32_t>(l);
         BoxRejection why = BoxRejection::kNone;
         if (!integration_bbox(le, p, lattice_masks[l], item.bbox, &why)) {
-          ++refused[describe(why)];
+          if (!outside)
+            ++refused[describe(why)];
           continue;
         }
+        if (outside)
+          ++partials_outside;
         planned.push_back(item);
       }
     }
@@ -1512,7 +1550,10 @@ int run_integrate(int argc, char **argv) {
       std::size_t left_out = outside_range;
       for (const auto &entry : refused)
         left_out += entry.second;
-      mxi::print("Integrating %zu of them", planned.size());
+      mxi::print("Integrating %zu of them", planned.size() - partials_outside);
+      if (partials_outside > 0)
+        mxi::print(", and %zu partials centred outside the scan",
+                   partials_outside);
       if (left_out > 0) {
         mxi::print("; not integrated:\n");
         if (outside_range > 0)
@@ -1704,11 +1745,13 @@ int run_integrate(int argc, char **argv) {
         }
         other_models.push_back(list[k]);
         other_masks.push_back(mk);
-        other_predictions.push_back(predict(list[k], predict_options));
+        PredictOptions other_options = predict_options;
+        other_options.padding = prediction_padding(mk, list[k].scan);
+        other_predictions.push_back(predict(list[k], other_options));
       }
       for (std::size_t k = 0; k < other_models.size(); ++k)
         for (const Prediction &q : other_predictions[k]) {
-          if (q.z < first_image || q.z > last_image)
+          if (out_of_range(other_models[k], q))
             continue;
           if (d_max > 0.0 && other_models[k].crystal &&
               resolution(*other_models[k].crystal, q.h, q.k, q.l) > d_max)

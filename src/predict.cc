@@ -24,6 +24,19 @@ double wrap_from(double phi, double from) {
   return from + d;
 }
 
+//: The angles a prediction may have, in radians: the scan, widened at each end
+//: by options.padding degrees.
+struct Window {
+  double lo = 0.0, hi = 0.0;
+};
+Window scan_window(const Experiment &e, const PredictOptions &options) {
+  const double pad = std::max(options.padding, 0.0) * kPi / 180.0;
+  Window w;
+  w.lo = std::min(e.scan.phi_start(), e.scan.phi_end()) - pad;
+  w.hi = std::max(e.scan.phi_start(), e.scan.phi_end()) + pad;
+  return w;
+}
+
 } // namespace
 
 Intersections ewald_intersections(const Experiment &e, const Vec3 &r0) {
@@ -225,26 +238,23 @@ Converged converge_root(const Experiment &e, const Vec3 &h, double phi_seed,
 bool build(const Experiment &e, const PredictOptions &options, std::int32_t h,
            std::int32_t k, std::int32_t l, const Vec3 &r0, double phi,
            bool entering, Prediction *out) {
+  // Within the scan and its padding, or not at all. emit_turns has already put
+  // every angle it asks about into the turn it belongs to, so an angle outside
+  // is outside, and nothing here moves it.
+  //
+  // This once wrapped an angle outside the scan into [lo, lo + 2 pi), so that
+  // a scan crossing 360 degrees and a reflection predicted at -179 still met.
+  // emit_turns now enumerates every turn of a crossing that lands in the scan,
+  // so the wrap could only find one of them a second time -- or, a root
+  // converged a hair before the start of a scan of several turns, put it at
+  // the end of the first turn with the crystal from the start of the scan.
+  // (Wrapping unconditionally, before that, had collapsed every turn of a
+  // multi-turn sweep into the first: on ten rotations every shoebox landed in
+  // the first 3627 frames of 36000.)
   if (!options.allow_outside_scan) {
-    const double start = e.scan.phi_start();
-    const double end = e.scan.phi_end();
-    const double lo = std::min(start, end);
-    const double span = std::abs(end - start);
-    // Wrapped into the scan's own interval, so a scan crossing 360 degrees and
-    // a reflection predicted at -179 still meet.
-    //
-    // Only wrap a phi that is OUTSIDE the scan. wrap_from returns a value in
-    // [lo, lo + 2 pi), so wrapping unconditionally collapses every turn of a
-    // multi-turn sweep into the first one -- which it did: on ten rotations,
-    // every shoebox landed in the first 3627 frames of 36000 and the same
-    // pixels were integrated ten times over. A phi already in the scan is
-    // already in the turn its caller meant it to be in.
-    if (phi < lo || phi > lo + span) {
-      const double wrapped = wrap_from(phi, lo);
-      if (wrapped > lo + span)
-        return false;
-      phi = wrapped;
-    }
+    const Window w = scan_window(e, options);
+    if (phi < w.lo || phi > w.hi)
+      return false;
   }
 
   const Mat3 r = e.goniometer.rotation_at(phi);
@@ -287,30 +297,30 @@ void emit_turns(const Experiment &e, const PredictOptions &options,
                 std::int32_t h, std::int32_t k, std::int32_t l, const Vec3 &hkl,
                 const Converged &first, bool entering,
                 std::vector<Prediction> *out) {
-  const double lo = std::min(e.scan.phi_start(), e.scan.phi_end());
-  const double span = std::abs(e.scan.phi_end() - e.scan.phi_start());
   const double two_pi = 2.0 * kPi;
-  const std::int32_t turns =
-      options.allow_outside_scan
-          ? 1
-          : std::max(1,
-                     static_cast<std::int32_t>(std::floor(span / two_pi)) + 1);
-  const double base = wrap_from(first.phi, lo);
-  for (std::int32_t turn = 0; turn < turns; ++turn) {
-    const double seed = base + two_pi * static_cast<double>(turn);
-    if (!options.allow_outside_scan && seed > lo + span)
-      break;
-    // The first turn uses the root it was given. Re-converging it from the
-    // wrapped seed is not the same calculation and lost nine reflections of a
+  // The turns k for which first.phi + 2 pi k lies in the scan and its padding:
+  // with padding, that can be the turn before the one the root was found in
+  // (a crossing just before the start), and on a scan within twice the
+  // padding of a full turn, the same crossing at both ends.
+  std::int32_t k_first = 0, k_last = 0;
+  if (!options.allow_outside_scan) {
+    const Window w = scan_window(e, options);
+    k_first = static_cast<std::int32_t>(std::ceil((w.lo - first.phi) / two_pi));
+    k_last = static_cast<std::int32_t>(std::floor((w.hi - first.phi) / two_pi));
+  }
+  for (std::int32_t turn = k_first; turn <= k_last; ++turn) {
+    const double seed = first.phi + two_pi * static_cast<double>(turn);
+    // The root's own turn uses the root it was given. Re-converging it from
+    // a seed is not the same calculation and lost nine reflections of a
     // thirty degree sweep, which is a scan of less than one turn and should
     // not have been touched at all by a change about many.
     //
-    // Later turns converge from their own seed: converge_root returns the
+    // Other turns converge from their own seed: converge_root returns the
     // crossing nearest it, so seeding a turn along is what puts the root in
     // that turn. For a scan-static crystal it comes back to the principal
     // value and the shift is put back by hand.
     Converged c = first;
-    if (turn > 0) {
+    if (turn != 0) {
       c = converge_root(e, hkl, seed, entering);
       if (!c.any)
         continue;
@@ -322,7 +332,6 @@ void emit_turns(const Experiment &e, const PredictOptions &options,
       // Doing this only for a scan-static crystal is what hid the bug. The
       // synthetic test used one and passed; every real experiment has a
       // scan-varying crystal and every turn collapsed into the first.
-      const double two_pi = 2.0 * kPi;
       c.phi += two_pi * std::round((seed - c.phi) / two_pi);
     }
     Prediction p;
@@ -494,6 +503,7 @@ std::vector<Prediction> predict(const Experiment &e,
   const std::array<std::int32_t, 3> bounds =
       index_bounds(*e.crystal, 1.0 / q_max, options.max_index);
   const Mat3 &A = e.crystal->A;
+  const double pad = std::max(options.padding, 0.0) * kPi / 180.0;
 
   // One independent unit of work per h, which on a large sweep is 39 per cent
   // of an integration and was all on one thread. Each h collects into its own
@@ -527,8 +537,9 @@ std::vector<Prediction> predict(const Experiment &e,
           continue;
         // A crossing the scan cannot reach, even with the crystal's motion,
         // is not converged at all.
+        // The padding widens the scan the margin is measured from.
         const double margin = prune && !options.allow_outside_scan
-                                  ? crossing_margin(e, r0, eta)
+                                  ? crossing_margin(e, r0, eta) + pad
                                   : HUGE_VAL;
         for (std::int32_t i = 0; i < 2; ++i) {
           if (outside_scan(e, cross.phi[i], margin))

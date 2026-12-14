@@ -12,9 +12,12 @@
 // what a wrong convention shared between the forward and reverse maps looks
 // like. Only a real .expt can catch that. See docs/conventions.md.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string>
+#include <tuple>
 #include <vector>
 
 #include "../src/geometry.hh"
@@ -611,6 +614,255 @@ TEST(pruning_predicts_exactly_what_the_full_search_does) {
     const std::string d = pruned_against_full(e);
     check::is_true(d.empty(), "a crystal turning three degrees: " + d);
   }
+}
+
+namespace {
+
+//: What padding the scan adds, against the predictions without it: empty if
+//: the padded list, cut back to the scan, is the unpadded list field by field,
+//: and every prediction it adds is centred outside the scan and within the
+//: padding; otherwise what is wrong. `added` counts those it adds.
+std::string padding_against_none(const Experiment &e, double degrees,
+                                 std::size_t *added) {
+  PredictOptions none, padded;
+  none.threads = padded.threads = 1;
+  padded.padding = degrees;
+  const std::vector<Prediction> a = predict(e, none), b = predict(e, padded);
+  if (a.empty())
+    return "nothing predicted: a silent test";
+  const double reach = degrees / std::fabs(e.scan.osc_width) + 1e-9;
+  std::vector<Prediction> inside;
+  *added = 0;
+  for (const Prediction &p : b) {
+    if (p.z >= e.scan.z_first() && p.z <= e.scan.z_last()) {
+      inside.push_back(p);
+      continue;
+    }
+    ++*added;
+    if (p.z < e.scan.z_first() - reach || p.z > e.scan.z_last() + reach)
+      return "a prediction at z " + std::to_string(p.z) +
+             ", beyond the padding";
+  }
+  const std::string d = first_difference(a, inside);
+  return d.empty() ? "" : "inside the scan, " + d;
+}
+
+} // namespace
+
+TEST(padding_adds_the_crossings_just_outside_the_scan_and_nothing_else) {
+  // A reflection centred a little before the first image has its tail on it,
+  // a partial to measure, and was not predicted. Padding the scan predicts it;
+  // it must not move, add or lose anything inside the scan, which is what
+  // every completeness figure and every keyed join counts.
+  const auto check_one = [](const Experiment &e, const std::string &what) {
+    std::size_t added = 0;
+    const std::string d = padding_against_none(e, 1.0, &added);
+    check::is_true(d.empty(), what + ": " + d);
+    check::is_true(added > 0, what + ": the padding predicted nothing");
+  };
+  {
+    Experiment e = insulin();
+    e.crystal = tilted_crystal();
+    check_one(e, "a static crystal, 60 degrees");
+  }
+  {
+    Experiment e = insulin();
+    e.scan.osc_start = -30.0;
+    check_one(e, "a scan through zero");
+  }
+  {
+    Experiment e = insulin();
+    e.scan.osc_start = 90.0;
+    e.scan.osc_width = -0.1;
+    check_one(e, "a scan run backwards");
+  }
+  {
+    Experiment e = insulin(120.0);
+    e.scan.last_image = 4000;
+    check_one(e, "a scan of more than a turn");
+  }
+  {
+    Experiment e = insulin();
+    e.scan.last_image = 3595; // 359.5 degrees: the paddings overlap
+    check_one(e, "a scan half a degree short of a turn");
+  }
+  {
+    Experiment e = insulin();
+    const Mat3 A = e.crystal->A;
+    const Vec3 tilt = Vec3{0.3, 1.0, 0.2}.normalized();
+    for (std::int32_t i = 0; i < 5; ++i)
+      e.crystal->A_points.push_back(
+          rotation(tilt, (3.0 * i / 4.0) * 3.14159265358979 / 180.0) * A);
+    check_one(e, "a crystal turning three degrees");
+  }
+}
+
+TEST(the_padding_predicts_what_a_longer_scan_would_have) {
+  // Independently of how the padding is done: for a static crystal, the
+  // crossings in the padding are the ones a scan a degree longer at each end
+  // predicts there, the same reflections at the same angles -- at the start
+  // of a scan of several turns too, where the crossing just before the start
+  // is a turn away from the one the search finds first.
+  using Key =
+      std::tuple<std::int32_t, std::int32_t, std::int32_t, bool, std::int64_t>;
+  // The angle to a millionth of a degree, as the join's last field.
+  const auto key = [](const Prediction &p) {
+    return Key{p.h, p.k, p.l, p.entering,
+               std::llround(p.phi * 180.0 / 3.14159265358979 * 1e6)};
+  };
+  const auto check_one = [&](const Experiment &e, const std::string &what) {
+    Experiment longer = e;
+    const double width = e.scan.osc_width;
+    longer.scan.osc_start -= width > 0.0 ? 1.0 : -1.0;
+    longer.scan.last_image +=
+        static_cast<std::int64_t>(std::lround(2.0 / std::fabs(width)));
+    PredictOptions padded, none;
+    padded.padding = 1.0;
+    padded.threads = none.threads = 1;
+    std::vector<Key> a, b;
+    for (const Prediction &p : predict(e, padded))
+      a.push_back(key(p));
+    for (const Prediction &p : predict(longer, none))
+      b.push_back(key(p));
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    check::is_true(a.size() > 500, what + ": enough predictions");
+    check::equal(static_cast<std::int64_t>(a.size()),
+                 static_cast<std::int64_t>(b.size()),
+                 what + ": as many predictions");
+    check::is_true(a == b, what + ": the same reflections at the same angles");
+  };
+  {
+    Experiment e = insulin();
+    e.crystal = tilted_crystal();
+    check_one(e, "60 degrees");
+  }
+  {
+    Experiment e = insulin();
+    e.crystal = tilted_crystal();
+    e.scan.osc_start = -30.0;
+    check_one(e, "a scan through zero");
+  }
+  {
+    Experiment e = insulin();
+    e.crystal = tilted_crystal();
+    e.scan.osc_start = 90.0;
+    e.scan.osc_width = -0.1;
+    check_one(e, "a scan run backwards");
+  }
+  {
+    Experiment e = insulin(120.0);
+    e.crystal = tilted_crystal(120.0);
+    e.scan.last_image = 4000;
+    check_one(e, "a scan of more than a turn");
+  }
+  {
+    Experiment e = insulin();
+    e.crystal = tilted_crystal();
+    e.scan.last_image = 3595;
+    check_one(e, "a scan half a degree short of a turn");
+  }
+}
+
+TEST(a_crossing_is_predicted_once_a_turn_with_a_crystal_that_moves) {
+  // A reflection crosses the sphere once a turn on each side. build() used to
+  // wrap an angle outside the scan back into it, and with a scan-varying
+  // crystal the next turn's crossing, converged a little past the end of the
+  // scan, came back into the first turn beside the first turn's own: on 400
+  // degrees with the crystal turning 3, 1032 of 279830 here (22580 of 6.7
+  // million with a 120 A cell to the edge of the detector). And on a scan
+  // just short of a turn, a crossing just past the end -- found with the
+  // crystal from the end -- was put at the start, where with the crystal from
+  // the start it does not cross. Neither happens with a static crystal, where
+  // the turns are exactly a turn apart.
+  const auto twice = [](const Experiment &e) {
+    PredictOptions o;
+    o.d_min = 2.5;
+    o.threads = 1;
+    std::vector<Prediction> v = predict(e, o);
+    std::sort(v.begin(), v.end(), [](const Prediction &a, const Prediction &b) {
+      return std::tie(a.h, a.k, a.l, a.entering, a.phi) <
+             std::tie(b.h, b.k, b.l, b.entering, b.phi);
+    });
+    std::size_t n = 0;
+    for (std::size_t i = 1; i < v.size(); ++i) {
+      const Prediction &a = v[i - 1], &b = v[i];
+      if (a.h == b.h && a.k == b.k && a.l == b.l && a.entering == b.entering &&
+          b.phi - a.phi < 3.14159265358979)
+        ++n;
+    }
+    return std::make_pair(n, v.size());
+  };
+  const auto moving = [](Experiment e, double degrees) {
+    const Mat3 A = e.crystal->A;
+    const Vec3 tilt = Vec3{0.3, 1.0, 0.2}.normalized();
+    for (std::int32_t i = 0; i < 5; ++i)
+      e.crystal->A_points.push_back(
+          rotation(tilt, (degrees * i / 4.0) * 3.14159265358979 / 180.0) * A);
+    return e;
+  };
+  {
+    Experiment e = insulin();
+    e.crystal = tilted_crystal();
+    e.scan.last_image = 4000;
+    const auto [n, all] = twice(moving(e, 3.0));
+    check::is_true(all > 100000, "400 degrees: enough predictions");
+    check::equal(static_cast<std::int64_t>(n), 0,
+                 "400 degrees, the crystal turning 3: a crossing twice a turn");
+  }
+  {
+    Experiment e = insulin();
+    e.crystal = tilted_crystal();
+    e.scan.last_image = 3595;
+    Experiment start = moving(e, 1.0);
+    PredictOptions o;
+    o.d_min = 2.5;
+    o.threads = 1;
+    std::size_t wrong = 0;
+    std::size_t all = 0;
+    for (const Prediction &p : predict(start, o)) {
+      // On the sphere with the crystal at its own image: one of the crossings
+      // of setting(z) h is the prediction's angle, to the iteration's
+      // convergence -- three passes, which leaves a ten-thousandth of a degree
+      // typically and 0.04 at worst here, near the axis. The crossing from the
+      // end, put at the start, missed by up to 24.6 degrees, 175 of them by
+      // more than a tenth.
+      const Vec3 h{static_cast<double>(p.h), static_cast<double>(p.k),
+                   static_cast<double>(p.l)};
+      const Intersections x =
+          ewald_intersections(start, start.setting_at(p.z) * h);
+      double miss = HUGE_VAL;
+      for (std::int32_t i = 0; x.any && i < 2; ++i)
+        miss = std::fmin(miss, std::fabs(std::remainder(
+                                   x.phi[i] - p.phi, 2.0 * 3.14159265358979)));
+      ++all;
+      if (!(miss < 0.1 * 3.14159265358979 / 180.0))
+        ++wrong;
+    }
+    check::is_true(all > 100000, "359.5 degrees: enough predictions");
+    check::equal(static_cast<std::int64_t>(wrong), 0,
+                 "359.5 degrees: a crossing from the end put at the start");
+  }
+}
+
+TEST(padding_is_pruned_as_exactly_as_the_scan) {
+  // The prune skips crossings too far outside the scan to be reached; with
+  // padding, too far outside the padding. Still nothing it skips may be one
+  // the full search would have kept.
+  Experiment e = insulin();
+  const Mat3 A = e.crystal->A;
+  const Vec3 tilt = Vec3{0.3, 1.0, 0.2}.normalized();
+  for (std::int32_t i = 0; i < 5; ++i)
+    e.crystal->A_points.push_back(
+        rotation(tilt, (3.0 * i / 4.0) * 3.14159265358979 / 180.0) * A);
+  PredictOptions full, pruned;
+  full.prune = false;
+  full.threads = pruned.threads = 1;
+  full.padding = pruned.padding = 6.1;
+  const std::vector<Prediction> a = predict(e, full), b = predict(e, pruned);
+  check::is_true(!a.empty(), "something predicted");
+  const std::string d = first_difference(a, b);
+  check::is_true(d.empty(), "padded 6.1 degrees: " + d);
 }
 
 } // namespace mxi

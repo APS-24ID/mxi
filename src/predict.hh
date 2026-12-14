@@ -44,6 +44,15 @@ struct PredictOptions {
   // the scan never visited is not an observable thing, and including them
   // quietly inflates every completeness figure computed downstream.
   bool allow_outside_scan = false;
+  //: Degrees beyond each end of the scan to predict into as well. Zero by
+  //: default, for the reason above. Integration sets it: a reflection whose
+  //: centre is a little before the scan's first image still has its tail on
+  //: that image, a partial that can be measured, and unpredicted it was not --
+  //: and a neighbour's box could take its pixels for background. As DIALS's
+  //: prediction.padding (1 degree there); mxi integrate takes it from the box,
+  //: as far out as a box could reach back in. A prediction in the padding has
+  //: z before the first image or after the last.
+  double padding = 0.0;
   // Cap on the Miller index box, as a guard against a wildly wrong cell
   // turning a prediction into an out-of-memory.
   std::int32_t max_index = 500;

@@ -18,6 +18,13 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
   16-bit had put the automatic contrast at 65535.
 
 **Fixed**
+- Prediction with a scan-varying crystal on a scan of a turn or more, or
+  nearly: a crossing a little outside the scan was wrapped back into it,
+  found with the crystal from the other end. On 400 degrees with the crystal
+  turning 3, 22580 of 6.7 million crossings were predicted twice in one
+  turn; on a scan just short of a turn, crossings past its end were put at
+  its start, where they do not cross. Scans under a turn, and static crystals,
+  are unchanged.
 - The build with an HDF5 found through its own exported CMake config, as
   vcpkg's HDF5 2.3.0 is (vcpkg, 3 December 2026): FindHDF5 then sets no
   HDF5_C_INCLUDE_DIRS, so bitshuffle failed with hdf5.h not found -- every CI

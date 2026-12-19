@@ -570,6 +570,82 @@ planted 32-bit series with a tile join's column and a dead pixel, and holds the
 refusal to a planted count of 70000. `--gpu-force` narrows on the CPU's
 threshold too, which is how that is tested where there is no GPU.
 
+## A row at a time: --stream
+
+```sh
+mxi find imported.rflx --stream
+```
+
+`mxi find --stream` never holds a frame. The chunk is decompressed a
+bitshuffle block at a time (8 KB of pixels by default), into rows
+(`src/decompress_rows.{hh,cc}`). Each row then gets the detector's pixel mask
+and the trusted range, and is thresholded with the rows before it
+(`src/dext_stream.{hh,cc}`). The three windows run as running sums down the
+columns over a ring of rows, then along the row. Stage 0 is 3 rows behind the
+newest row, the erosion 5 and the Poisson test 10. About 30 rows are held,
+under a megabyte at 2068 pixels wide.
+
+The whole-frame path decompresses the frame into a buffer and passes over it
+twice (the pixel mask, the trusted range). `dext()` then builds three
+summed-area tables the size of the frame: 14 bytes a pixel at 16 bits, 26 at
+32, which is 253 or 470 MB a thread on a 16M detector. The structure is
+quickening's (github.com/ndevenish/quickening: its notes on streamed decode,
+its bitshuffle codec and its dispersion kernels, in Rust). The code here is
+new, against bitshuffle's C and `dext()`'s arithmetic.
+
+**The same answer.** The sums are in `dext()`'s accumulator type and wrap as
+its tables do. A window is the same value modulo 2^32 or 2^64 either way, the
+wrapped 16-bit sum of squares included. The two tests are written operand for
+operand as `dext.cc` writes them; `dext.cc`, given code, keeps its own. On
+arm64 a compiler may fuse a multiply and an add, and the same expression
+should be fused alike, but that is for the tests below to say on such a
+machine (item 105). The signal pixels agree in every field with `dext()`'s,
+in raster order:
+
+* `spots_dext_stream_*` (`tests/spots/test_dext_stream.cc`): 33 sizes from
+  1 x 1 to 257 x 511 at three backgrounds, both pixel types, masked rows,
+  columns and pixels; sums of squares that wrap; one 3262 x 3108 frame.
+* `spots_decompress_rows`: `decompress::Rows` gives `image()`'s bytes for
+  bitshuffle blocks of 8 elements to the whole frame, the raw tail, plain LZ4
+  and uncompressed chunks. A damaged chunk is refused. A header that does not
+  match is refused in `image()`'s words.
+* `tests/spots/regression.sh`: the planted series' table byte for byte at
+  `-j 1` and `-j 8`.
+* Every dataset of `strong.rflx` the same, only the time stamps differing, on
+  the 300 image insulin sweep (`scripts/fetch-test-data.sh`). Checked at
+  `-j 1` with untrusted regions, at `-j 2`, and on a 32-bit copy.
+
+**Faster too, though that was not the aim.** The row passes are separate
+functions, not inlined, taking restrict pointers. Stage 0's test runs on every
+pixel without a branch, and 32-bit sums become floats in two exact halves.
+x86 has no instruction for `static_cast<float>(uint32_t)` below AVX-512, and
+the branch GCC makes instead stopped the loop vectorising. Stage 2 skips eight
+pixels at a time where none can pass. quickening found its passes ran at half
+the speed when inlined, and GCC here vectorised none of the window or test
+loops written inline.
+
+Measured on two cores of a cloud x86 VM, insulin, 300 images of 2068 x 2162,
+16 bits, against the whole-frame path. The VM's timings vary by 10 to 15 per
+cent from run to run.
+
+| | whole frame | `--stream` |
+| --- | --- | --- |
+| `-j 2`, wall | 8.70 s | 3.95 s |
+| `-j 2`, peak resident | 242 MB | 125 MB |
+| `-j 1`, untrusted regions, wall | 16.6 s | 7.7 s |
+| 32-bit copy, `-j 2`, wall | 12.2 to 14.2 s | 7.8 to 8.6 s |
+| 32-bit copy, `-j 2`, peak resident | 383 MB | 125 MB |
+| one frame's threshold, one core | 61 ms | 22 ms |
+
+At 32 bits the sums are 64-bit and the tests double, which SSE4.1 does not
+convert as a vector, so the gain is smaller there.
+
+The 16M detector and many cores are where the memory should matter more and
+are not yet measured (item 105). `--stream` is the CPU's only: it refuses
+`--gpu` and `--gpu-force`, which need a whole frame on the device. With it,
+`--timing` reports decompressing and thresholding as one line, since they
+are interleaved.
+
 ## The fused kernel
 
 `MXI_GPU_FUSED=1` runs the three stages as one CUDA kernel

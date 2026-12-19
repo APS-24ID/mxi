@@ -467,6 +467,20 @@ history on 20 October: four closed, nine rewritten to what is now true.
     three kernels on real data. HDF5's lock shows too: reading takes 4.6 thread-seconds on 8
     threads and 22.5 on 16, for the same data. `docs/spots.md`.
 
+* **105.** **speed -- `mxi find --stream` made the default.** The CPU's
+  threshold a row at a time, decompressed a block at a time
+  (`docs/spots.md`, "A row at a time"). It gives the same spots byte for byte
+  and is twice as fast in half the memory on two cores with the insulin
+  sweep. To measure before it is the default: a 16M sweep on many cores (the
+  M4 Max, a Linux Xeon, the Ryzen; item 35's 3600 frames), with `--timing` and
+  peak resident. On arm64, `ctest` and `regression.sh` to show a fused
+  multiply-add does not part the two: the tests are written twice, in
+  `dext.cc` (given code) and `dext_stream.cc`, and could be one inline
+  function if `dext.cc` may call it. Then, as measurement
+  shows: bands of a frame on several threads for live feedback; the same
+  block reader for integration's frames, decoding only the blocks a shoebox
+  row needs (item 11; quickening's 48d9667); compressed blocks sent to the
+  device rather than a frame.
 * **43.** **try -- A device for each stage**, `docs/gpu.md`. Profile fitting,
   `mxi integrate --gpu`, single precision, is done for Metal: on an M4 Max, the
   16M sweep's integration 14.6 s against the CPU's 20.0, overlapped with reading

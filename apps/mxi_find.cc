@@ -48,7 +48,9 @@
 
 #include "args.hh"
 #include "decompress.hh"
+#include "decompress_rows.hh"
 #include "dext.hh"
+#include "dext_stream.hh"
 #include "experiment_images.hh"
 #include "expt.hh"
 #include "fill_row.hh"
@@ -198,6 +200,10 @@ struct Options {
   bool gpu = false;
   bool gpu_force =
       false; // 32-bit frames narrowed to 16 bits, for a GPU of 16 only
+  // Each frame decompressed a block at a time and thresholded a row at a time
+  // (dext_stream.hh), never held whole: the same spots, CPU only, opt in
+  // while it is measured.
+  bool stream = false;
   bool timing = false;
   bool shoeboxes = true;
   // Hot pixels: signal on hot_fraction of the images or more, said always,
@@ -258,6 +264,11 @@ void usage(const char *program, mxi::Stream to = mxi::Stream::err) {
       "                     series, threads, mask and grouping\n"
       "  -g, --gpu          run the threshold on the GPU; 16-bit only under\n"
       "                     Metal, which has no double precision\n"
+      "  --stream           each frame decompressed a block and thresholded a "
+      "row\n"
+      "                     at a time, never held whole: the same spots in "
+      "less\n"
+      "                     memory; the CPU only, not with --gpu\n"
       "  --gpu-force        32-bit frames narrowed to 16 bits, so that a GPU "
       "of\n"
       "                     16 bits only takes them: the bad-pixel and\n"
@@ -353,6 +364,7 @@ bool parse_options(int argc, char **argv, Options *options) {
                                        "-g",
                                        "--gpu",
                                        "--gpu-force",
+                                       "--stream",
                                        "--subtract-background",
                                        "--timing",
                                        "--verbose",
@@ -407,6 +419,12 @@ bool parse_options(int argc, char **argv, Options *options) {
   }
   options->gpu = args.has("--gpu") || args.has("-g");
   options->gpu_force = args.has("--gpu-force");
+  options->stream = args.has("--stream");
+  if (options->stream && (options->gpu || options->gpu_force)) {
+    mxi::eprint("mxi find: --stream is the CPU's threshold, and does not take "
+                "--gpu or --gpu-force\n");
+    return false;
+  }
   options->grouping.subtract_background = args.has("--subtract-background");
   options->timing = args.has("--timing");
   if (args.has("--verbose"))
@@ -585,6 +603,58 @@ void threshold(const std::uint8_t *frame, std::vector<SignalPixel> *signal,
   }
   if (status != 0)
     throw std::runtime_error("the threshold rejected the frame");
+}
+
+// The streamed threshold (--stream): the frame's rows from its chunk a block at
+// a time, each row given the detector's pixel mask and the trusted range as
+// apply_pixel_mask and mark_outside_trusted give the whole frame, then
+// thresholded with the rows before it. No frame buffer. Returns how many
+// counts were above the trusted range.
+template <typename T>
+std::uint64_t threshold_streamed(mxi::decompress::Rows &rows,
+                                 const mxi::series::Frame &frame,
+                                 const mxi::TrustedCounts<T> *trusted,
+                                 std::vector<SignalPixel> *signal) {
+  static thread_local dext_stream_scratch<T> scratch;
+  // The mask's pixels are taken a row at a time, in order, which needs the
+  // list sorted. The reader writes it so and add_masked sorts what it merges;
+  // checked once a list rather than trusted, and sorted here if it is not.
+  static thread_local const std::vector<std::uint64_t> *checked = nullptr;
+  static thread_local std::vector<std::uint64_t> sorted;
+  static thread_local bool use_sorted = false;
+  const std::vector<std::uint64_t> *masked = frame.masked.get();
+  if (masked != nullptr && masked != checked) {
+    checked = masked;
+    use_sorted = !std::is_sorted(masked->begin(), masked->end());
+    if (use_sorted) {
+      sorted = *masked;
+      std::sort(sorted.begin(), sorted.end());
+    }
+  }
+  if (masked != nullptr && use_sorted)
+    masked = &sorted;
+
+  const std::size_t height = static_cast<std::size_t>(frame.height);
+  const std::size_t width = static_cast<std::size_t>(frame.width);
+  const T marker = mxi::lowest_marker<T>();
+  std::size_t next = 0;
+  std::uint64_t overloaded = 0;
+  const DextRows<T> source = [&](std::size_t y, T *row) {
+    rows.next(reinterpret_cast<std::uint8_t *>(row));
+    if (masked != nullptr) {
+      const std::uint64_t first = static_cast<std::uint64_t>(y) * width;
+      const std::uint64_t end = first + width;
+      while (next < masked->size() && (*masked)[next] < end) {
+        row[(*masked)[next] - first] = marker;
+        ++next;
+      }
+    }
+    if (trusted != nullptr)
+      overloaded += mxi::mark_outside_trusted(row, width, *trusted).overloaded;
+  };
+  if (dext_stream<T>(source, *signal, height, width, scratch) != 0)
+    throw std::runtime_error("the threshold rejected the frame");
+  return overloaded;
 }
 
 // ---------------------------------------------------------------------------
@@ -1039,7 +1109,8 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
               static_cast<std::uint64_t>(info.width),
               static_cast<std::uint64_t>(info.height),
               source->describe().c_str(), options.threads,
-              options.threads == 1 ? "" : "s", options.gpu ? "GPU" : "CPU");
+              options.threads == 1 ? "" : "s",
+              options.gpu ? "GPU" : (options.stream ? "CPU, streamed" : "CPU"));
   if (info.masked_pixels > 0)
     mxi::detail("%" PRIu64 " pixels masked by the detector's own pixel_mask\n",
                 static_cast<std::uint64_t>(info.masked_pixels));
@@ -1116,6 +1187,7 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
 
       FrameBuffer buffer;
       FrameBuffer narrowed; // --gpu-force: a 32-bit frame as 16 bits
+      mxi::decompress::Rows rows; // --stream
       mxi::series::Frame frame;
       std::string key;
       while (queue.pop(&key)) {
@@ -1127,6 +1199,33 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
           t_read.add(mxi::Timing::now() - r0);
           if (!got) {
             missing++;
+          } else if (options.stream) {
+            // Decompression and the threshold interleaved, so timed as one.
+            const double d0 = mxi::Timing::now();
+            rows.open(frame.data, frame.algorithm, frame.bit_depth,
+                      static_cast<std::size_t>(frame.height),
+                      static_cast<std::size_t>(frame.width));
+            found.number = frame.number;
+            if (frame.bit_depth == 16) {
+              const auto range = mxi::trusted_counts<std::uint16_t>(
+                  experiments.trusted_min, experiments.trusted_max);
+              overloaded.fetch_add(threshold_streamed<std::uint16_t>(
+                  rows, frame, experiments.has_trusted_range ? &range : nullptr,
+                  &found.pixels));
+            } else if (frame.bit_depth == 32) {
+              const auto range = mxi::trusted_counts<std::uint32_t>(
+                  experiments.trusted_min, experiments.trusted_max);
+              overloaded.fetch_add(threshold_streamed<std::uint32_t>(
+                  rows, frame, experiments.has_trusted_range ? &range : nullptr,
+                  &found.pixels));
+            } else {
+              throw std::runtime_error("the threshold does not support " +
+                                       std::to_string(frame.bit_depth) +
+                                       "-bit data");
+            }
+            t_threshold.add(mxi::Timing::now() - d0);
+            have = true;
+            read++;
           } else {
             const std::size_t height = static_cast<std::size_t>(frame.height);
             const std::size_t width = static_cast<std::size_t>(frame.width);
@@ -1533,10 +1632,18 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
     mxi::print("  across %d threads, %.3f s of wall each:\n", options.threads,
                wall);
     mxi::print("    %-22s %s\n", "reading (HDF5)", share(t_read).c_str());
-    mxi::print("    %-22s %s\n", "decompressing", share(t_decompress).c_str());
-    mxi::print("    %-22s %s\n",
-               options.gpu ? "thresholding (GPU)" : "thresholding",
-               share(t_threshold).c_str());
+    if (options.stream) {
+      mxi::print("    %-22s %s\n", "decompressing and",
+                 share(t_threshold).c_str());
+      mxi::print("    %-22s (--stream: a row at a time, interleaved)\n",
+                 "  thresholding");
+    } else {
+      mxi::print("    %-22s %s\n", "decompressing",
+                 share(t_decompress).c_str());
+      mxi::print("    %-22s %s\n",
+                 options.gpu ? "thresholding (GPU)" : "thresholding",
+                 share(t_threshold).c_str());
+    }
     if (split) {
       const double parts = t_upload.seconds() + t_stage0.seconds() +
                            t_stage1.seconds() + t_stage2.seconds() +

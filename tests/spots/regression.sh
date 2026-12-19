@@ -204,6 +204,21 @@ else
     fail "the table depends on the thread or chunk count"
 fi
 
+echo "== --stream gives the same table"
+# The frame decompressed a block and thresholded a row at a time
+# (dext_stream.hh) rather than whole: the same signal pixels by construction,
+# so the same table, byte for byte, at one thread and several.
+"${FIND}" -j 1 --stream "${EXPT}" -o "${WORK}/stream1.refl" "${MASTER}" \
+    > /dev/null 2>&1
+"${FIND}" -j 8 --chunk 3 --stream "${EXPT}" -o "${WORK}/stream8.refl" \
+    "${MASTER}" > /dev/null 2>&1
+if cmp -s "${WORK}/stream1.refl" "${WORK}/strong.refl" &&
+        cmp -s "${WORK}/stream8.refl" "${WORK}/strong.refl"; then
+    pass "--stream gives the whole frame's table, byte for byte"
+else
+    fail "--stream's table differs from the whole frame's"
+fi
+
 echo "== the shoeboxes are optional"
 "${FIND}" -j 2 --no-shoeboxes "${EXPT}" -o "${WORK}/thin.refl" "${MASTER}" \
     > "${WORK}/thin.err" 2>&1

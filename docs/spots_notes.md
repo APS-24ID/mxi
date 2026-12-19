@@ -48,7 +48,9 @@ one implementation of them.
 | `src/image_series.hh` | `Series`, `Reader`, `Frame`: what the tool reads, above HDF5 |
 | `src/nxmx_reader.cc` | VDS unpacking and `H5Dread_chunk`; the only file including hdf5.h |
 | `src/decompress.{hh,cc}` | bslz4, lz4 and uncompressed chunks, via bitshuffle |
+| `src/decompress_rows.{hh,cc}` | The same a row at a time, a block decoded at once (`--stream`) |
 | `src/dext.{hh,cc}` | Extended dispersion threshold, CPU. **Given code** |
+| `src/dext_stream.{hh,cc}` | The same row by row over rings of rows, dext()'s answer exactly (`--stream`) |
 | `src/dext_gpu.hh` | The device interface. One header, two implementations, one linked |
 | `src/dext_gpu.cc` | The backend-agnostic half: window choice, profiling, splits |
 | `src/dext_gpu_internal.hh` | What a backend calls into that, and a caller does not |

@@ -564,6 +564,7 @@ add_executable(mxi_tests
   tests/test_output.cc
   tests/spots/test_dext_squares.cc
   tests/spots/test_dext_fused.cc
+  tests/spots/test_dext_stream.cc
   tests/spots/test_signal_order.cc
   tests/spots/test_dials_spots.cc
   tests/spots/test_refl.cc
@@ -607,8 +608,8 @@ add_executable(mxi_tests
   tests/test_mask.cc
   tests/test_profile_model.cc
 )
-target_link_libraries(mxi_tests PRIVATE mxi mxi_dext mxi_signal_order mxi_spots
-                      mxi_reference)
+target_link_libraries(mxi_tests PRIVATE mxi mxi_dext mxi_decompress
+                      mxi_signal_order mxi_spots mxi_reference)
 if(MXI_MIMALLOC)
     # The tests on the allocator the program has.
     target_link_libraries(mxi_tests PRIVATE mimalloc-obj)

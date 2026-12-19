@@ -378,14 +378,15 @@ target_link_libraries(mxi_image_series
 target_compile_definitions(mxi_image_series PRIVATE
     $<$<BOOL:${MXI_H5DREAD_CHUNK_TAKES_SIZE}>:MXI_H5DREAD_CHUNK_TAKES_SIZE>)
 
-# bitshuffle+LZ4, plain LZ4 and uncompressed chunks.
-add_library(mxi_decompress STATIC src/decompress.cc)
+# bitshuffle+LZ4, plain LZ4 and uncompressed chunks: whole frames, and a frame
+# a row at a time (decompress_rows.hh, for mxi find --stream).
+add_library(mxi_decompress STATIC src/decompress.cc src/decompress_rows.cc)
 target_include_directories(mxi_decompress PUBLIC src)
 target_link_libraries(mxi_decompress PRIVATE bitshuffle mxi_warnings)
 
 # The extended dispersion threshold, explicitly instantiated for 16 and 32 bit
-# pixels.
-add_library(mxi_dext STATIC src/dext.cc)
+# pixels: over a whole frame, and row by row (dext_stream.hh).
+add_library(mxi_dext STATIC src/dext.cc src/dext_stream.cc)
 target_include_directories(mxi_dext PUBLIC src)
 target_link_libraries(mxi_dext PRIVATE mxi_warnings)
 

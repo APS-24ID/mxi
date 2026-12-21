@@ -204,19 +204,20 @@ else
     fail "the table depends on the thread or chunk count"
 fi
 
-echo "== --stream gives the same table"
-# The frame decompressed a block and thresholded a row at a time
-# (dext_stream.hh) rather than whole: the same signal pixels by construction,
-# so the same table, byte for byte, at one thread and several.
-"${FIND}" -j 1 --stream "${EXPT}" -o "${WORK}/stream1.refl" "${MASTER}" \
+echo "== --whole-frame gives the same table"
+# The CPU's default decompresses each frame a block and thresholds it a row
+# at a time (dext_stream.hh); --whole-frame decompresses it whole and gives it
+# to dext(), the given code. The same signal pixels by construction, so the
+# same table, byte for byte, at one thread and several.
+"${FIND}" -j 1 --whole-frame "${EXPT}" -o "${WORK}/whole1.refl" "${MASTER}" \
     > /dev/null 2>&1
-"${FIND}" -j 8 --chunk 3 --stream "${EXPT}" -o "${WORK}/stream8.refl" \
+"${FIND}" -j 8 --chunk 3 --whole-frame "${EXPT}" -o "${WORK}/whole8.refl" \
     "${MASTER}" > /dev/null 2>&1
-if cmp -s "${WORK}/stream1.refl" "${WORK}/strong.refl" &&
-        cmp -s "${WORK}/stream8.refl" "${WORK}/strong.refl"; then
-    pass "--stream gives the whole frame's table, byte for byte"
+if cmp -s "${WORK}/whole1.refl" "${WORK}/strong.refl" &&
+        cmp -s "${WORK}/whole8.refl" "${WORK}/strong.refl"; then
+    pass "a row at a time gives the whole frame's table, byte for byte"
 else
-    fail "--stream's table differs from the whole frame's"
+    fail "the table a row at a time differs from the whole frame's"
 fi
 
 echo "== the shoeboxes are optional"

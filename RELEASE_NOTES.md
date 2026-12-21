@@ -19,11 +19,12 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
   of the scan"). mxi foreground the same.
 
 **New**
-- mxi find --stream: each frame decompressed a bitshuffle block and
-  thresholded a row at a time, never held whole, after quickening's streamed
-  decode. Opt in, on the CPU only. The same spots byte for byte. On the
-  insulin sweep at two threads, 4.0 s against 8.7 and 125 MB against 242
-  (docs/spots.md, "A row at a time").
+- mxi find on the CPU decompresses each frame a bitshuffle block and
+  thresholds it a row at a time, never holding it whole, after quickening's
+  streamed decode. The same spots byte for byte. The 16M sweep (3600 frames)
+  on a Ryzen 9 9950X: 16.3 s against 133.3, and against 39.9 with --gpu on
+  CUDA; peak resident 1.07 GB. --whole-frame keeps the old path as the
+  reference (docs/spots.md, "A row at a time").
 - mxi-view --pixels, and a Pixels box in the viewer: where a file keeps its
   shoeboxes (spot finding's, or integration's with --save-shoeboxes), each
   box's pixels by class tinted over the image -- foreground or signal,

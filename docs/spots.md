@@ -570,13 +570,14 @@ planted 32-bit series with a tile join's column and a dead pixel, and holds the
 refusal to a planted count of 70000. `--gpu-force` narrows on the CPU's
 threshold too, which is how that is tested where there is no GPU.
 
-## A row at a time: --stream
+## A row at a time, and --whole-frame
 
 ```sh
-mxi find imported.rflx --stream
+mxi find imported.rflx                 # a row at a time, the default
+mxi find imported.rflx --whole-frame   # the reference
 ```
 
-`mxi find --stream` never holds a frame. The chunk is decompressed a
+On the CPU, `mxi find` never holds a frame. The chunk is decompressed a
 bitshuffle block at a time (8 KB of pixels by default), into rows
 (`src/decompress_rows.{hh,cc}`). Each row then gets the detector's pixel mask
 and the trusted range, and is thresholded with the rows before it
@@ -628,7 +629,7 @@ Measured on two cores of a cloud x86 VM, insulin, 300 images of 2068 x 2162,
 16 bits, against the whole-frame path. The VM's timings vary by 10 to 15 per
 cent from run to run.
 
-| | whole frame | `--stream` |
+| | `--whole-frame` | a row at a time |
 | --- | --- | --- |
 | `-j 2`, wall | 8.70 s | 3.95 s |
 | `-j 2`, peak resident | 242 MB | 125 MB |
@@ -640,11 +641,36 @@ cent from run to run.
 At 32 bits the sums are 64-bit and the tests double, which SSE4.1 does not
 convert as a vector, so the gain is smaller there.
 
-The 16M detector and many cores are where the memory should matter more and
-are not yet measured (item 105). `--stream` is the CPU's only: it refuses
-`--gpu` and `--gpu-force`, which need a whole frame on the device. With it,
-`--timing` reports decompressing and thresholding as one line, since they
-are interleaved.
+On many cores the whole-frame path is bound by memory, and there the gap is
+far wider. The 16M sweep (3600 frames of 4148 x 4362, 16 bits) on a Ryzen 9
+9950X, 32 threads, 164173 spots every way (Graeme, 21 December 2026):
+
+| | wall | CPU |
+| --- | --- | --- |
+| `--whole-frame` | 133.3 s | 3968 s |
+| `--gpu`, CUDA | 39.9 s | 865 s |
+| a row at a time | 16.3 s | 443 s |
+
+That is 226 frames a second, 124 ms of CPU a frame. Reading from HDF5 is 1
+per cent of the threads' time; decompressing and thresholding 87.5. Peak
+resident 1.07 GB, most of it the queued chunks and the 6.7 million signal
+pixels, where the whole-frame path's tables alone come to some 9 GB at 32
+threads. The CUDA run's tables are the same as the streamed one's but for
+the time stamps (`h5diff`). On an M4 Max `ctest` passes, the comparisons
+with `dext()` included, so on Apple's arm64 a fused multiply-add does not
+part the two copies of the tests.
+
+So a row at a time became the default (item 105, closed), and
+`--whole-frame` keeps the reference: `dext()`, the given code, which the
+tests and `tests/spots/regression.sh` compare it with byte for byte. The GPU
+and `--gpu-force`'s narrowing take whole frames, as before. `--timing`
+reports decompressing and thresholding as one line when they are
+interleaved.
+
+The GPU path decompresses every frame on the CPU and uploads it whole: 240 ms
+of CPU a frame on the Ryzen, twice what a row at a time spends on everything.
+Sending the compressed blocks to the device instead is the open question for
+the GPU (item 35).
 
 ## The fused kernel
 

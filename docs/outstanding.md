@@ -467,20 +467,15 @@ history on 20 October: four closed, nine rewritten to what is now true.
     three kernels on real data. HDF5's lock shows too: reading takes 4.6 thread-seconds on 8
     threads and 22.5 on 16, for the same data. `docs/spots.md`.
 
-* **105.** **speed -- `mxi find --stream` made the default.** The CPU's
-  threshold a row at a time, decompressed a block at a time
-  (`docs/spots.md`, "A row at a time"). It gives the same spots byte for byte
-  and is twice as fast in half the memory on two cores with the insulin
-  sweep. To measure before it is the default: a 16M sweep on many cores (the
-  M4 Max, a Linux Xeon, the Ryzen; item 35's 3600 frames), with `--timing` and
-  peak resident. On arm64, `ctest` and `regression.sh` to show a fused
-  multiply-add does not part the two: the tests are written twice, in
-  `dext.cc` (given code) and `dext_stream.cc`, and could be one inline
-  function if `dext.cc` may call it. Then, as measurement
-  shows: bands of a frame on several threads for live feedback; the same
-  block reader for integration's frames, decoding only the blocks a shoebox
-  row needs (item 11; quickening's 48d9667); compressed blocks sent to the
-  device rather than a frame.
+* **106.** **speed -- After the threshold a row at a time** (item 105,
+  closed). On the 16M sweep on the Ryzen the CPU's threshold is now the
+  limit, compute and not memory: 124 ms of CPU a frame, reading 1 per cent.
+  As measurement shows: a build for AVX2 or AVX-512 rather than the
+  baseline, to see what wider vectors give; bands of a frame on several
+  threads for live feedback; the same block reader for integration's frames,
+  decoding only the blocks a shoebox row needs (item 11; quickening's
+  48d9667); compressed blocks sent to the device rather than frames (item
+  35).
 * **43.** **try -- A device for each stage**, `docs/gpu.md`. Profile fitting,
   `mxi integrate --gpu`, single precision, is done for Metal: on an M4 Max, the
   16M sweep's integration 14.6 s against the CPU's 20.0, overlapped with reading
@@ -631,6 +626,14 @@ history on 20 October: four closed, nine rewritten to what is now true.
     skip, every one, as on 7 November (`-rs` says why any is skipped).
 ## Closed
 
+* **105.** **Closed, 21 December: the CPU's threshold a row at a time, the
+    default.** `mxi find` decompresses each frame a bitshuffle block and
+    thresholds it a row at a time (`docs/spots.md`, "A row at a time");
+    `--whole-frame` keeps `dext()`'s path as the reference, the same table
+    byte for byte. The 16M sweep on the Ryzen, 32 threads: 16.3 s against
+    133.3 whole-frame and 39.9 on CUDA, peak resident 1.07 GB; `h5diff` of the
+    CUDA and streamed tables, the time stamps only; `ctest` passing on the M4
+    Max. What follows is item 106.
 * **7.** **Closed, 1 December: overloads masked and flagged**
     (github.com/graeme-winter/mxi/issues/1). The trusted range, read and
     stored and used by nothing, now masks a count outside it in integration

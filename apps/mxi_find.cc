@@ -200,10 +200,12 @@ struct Options {
   bool gpu = false;
   bool gpu_force =
       false; // 32-bit frames narrowed to 16 bits, for a GPU of 16 only
-  // Each frame decompressed a block at a time and thresholded a row at a time
-  // (dext_stream.hh), never held whole: the same spots, CPU only, opt in
-  // while it is measured.
-  bool stream = false;
+  // The CPU's threshold: each frame decompressed a block at a time and
+  // thresholded a row at a time (dext_stream.hh), never held whole -- the
+  // default -- or, with --whole-frame, decompressed whole and given to dext()
+  // (dext.hh), the reference the default is tested against. The same spots
+  // either way. The GPU, and --gpu-force's narrowing, take whole frames.
+  bool stream = true;
   bool timing = false;
   bool shoeboxes = true;
   // Hot pixels: signal on hot_fraction of the images or more, said always,
@@ -264,11 +266,11 @@ void usage(const char *program, mxi::Stream to = mxi::Stream::err) {
       "                     series, threads, mask and grouping\n"
       "  -g, --gpu          run the threshold on the GPU; 16-bit only under\n"
       "                     Metal, which has no double precision\n"
-      "  --stream           each frame decompressed a block and thresholded a "
-      "row\n"
-      "                     at a time, never held whole: the same spots in "
-      "less\n"
-      "                     memory; the CPU only, not with --gpu\n"
+      "  --whole-frame      on the CPU, each frame decompressed whole and then\n"
+      "                     thresholded, rather than a block and a row at a "
+      "time:\n"
+      "                     the same spots, slower and in more memory; the\n"
+      "                     reference the default is tested against\n"
       "  --gpu-force        32-bit frames narrowed to 16 bits, so that a GPU "
       "of\n"
       "                     16 bits only takes them: the bad-pixel and\n"
@@ -364,7 +366,7 @@ bool parse_options(int argc, char **argv, Options *options) {
                                        "-g",
                                        "--gpu",
                                        "--gpu-force",
-                                       "--stream",
+                                       "--whole-frame",
                                        "--subtract-background",
                                        "--timing",
                                        "--verbose",
@@ -419,12 +421,10 @@ bool parse_options(int argc, char **argv, Options *options) {
   }
   options->gpu = args.has("--gpu") || args.has("-g");
   options->gpu_force = args.has("--gpu-force");
-  options->stream = args.has("--stream");
-  if (options->stream && (options->gpu || options->gpu_force)) {
-    mxi::eprint("mxi find: --stream is the CPU's threshold, and does not take "
-                "--gpu or --gpu-force\n");
-    return false;
-  }
+  // A row at a time on the CPU unless asked otherwise; the GPU and
+  // --gpu-force's narrowing take whole frames.
+  options->stream =
+      !(args.has("--whole-frame") || options->gpu || options->gpu_force);
   options->grouping.subtract_background = args.has("--subtract-background");
   options->timing = args.has("--timing");
   if (args.has("--verbose"))
@@ -605,7 +605,7 @@ void threshold(const std::uint8_t *frame, std::vector<SignalPixel> *signal,
     throw std::runtime_error("the threshold rejected the frame");
 }
 
-// The streamed threshold (--stream): the frame's rows from its chunk a block at
+// The streamed threshold, the CPU's default: the frame's rows from its chunk a block at
 // a time, each row given the detector's pixel mask and the trusted range as
 // apply_pixel_mask and mark_outside_trusted give the whole frame, then
 // thresholded with the rows before it. No frame buffer. Returns how many
@@ -1110,7 +1110,9 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
               static_cast<std::uint64_t>(info.height),
               source->describe().c_str(), options.threads,
               options.threads == 1 ? "" : "s",
-              options.gpu ? "GPU" : (options.stream ? "CPU, streamed" : "CPU"));
+              options.gpu ? "GPU"
+                          : (options.stream ? "CPU, a row at a time"
+                                            : "CPU, whole frames"));
   if (info.masked_pixels > 0)
     mxi::detail("%" PRIu64 " pixels masked by the detector's own pixel_mask\n",
                 static_cast<std::uint64_t>(info.masked_pixels));
@@ -1187,7 +1189,7 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
 
       FrameBuffer buffer;
       FrameBuffer narrowed; // --gpu-force: a 32-bit frame as 16 bits
-      mxi::decompress::Rows rows; // --stream
+      mxi::decompress::Rows rows; // the CPU's default, a row at a time
       mxi::series::Frame frame;
       std::string key;
       while (queue.pop(&key)) {
@@ -1635,7 +1637,7 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
     if (options.stream) {
       mxi::print("    %-22s %s\n", "decompressing and",
                  share(t_threshold).c_str());
-      mxi::print("    %-22s (--stream: a row at a time, interleaved)\n",
+      mxi::print("    %-22s (a row at a time, interleaved)\n",
                  "  thresholding");
     } else {
       mxi::print("    %-22s %s\n", "decompressing",

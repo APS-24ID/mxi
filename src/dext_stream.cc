@@ -103,13 +103,13 @@ MXI_NOINLINE void columns2(const T *__restrict row,
                            T masked, bool add) {
   if (add) {
     for (std::size_t x = 0; x < n; ++x) {
-      const W valid = (row[x] < masked) & (eroded[x] == 0) ? W(1) : W(0);
+      const W valid = ((row[x] < masked) & (eroded[x] == 0)) ? W(1) : W(0);
       m[x] += valid;
       i[x] += valid * static_cast<W>(row[x]);
     }
   } else {
     for (std::size_t x = 0; x < n; ++x) {
-      const W valid = (row[x] < masked) & (eroded[x] == 0) ? W(1) : W(0);
+      const W valid = ((row[x] < masked) & (eroded[x] == 0)) ? W(1) : W(0);
       m[x] -= valid;
       i[x] -= valid * static_cast<W>(row[x]);
     }

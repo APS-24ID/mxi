@@ -199,10 +199,13 @@ thousand pixels a frame is gigabytes.
 
 That is also why frames have to reach the grouping in order, and why they are
 collected a chunk at a time: dispatch a few frames per thread, wait for them,
-sort, group. The barrier costs a fraction of one frame's latency per chunk, and
-the alternative -- a reorder buffer that has to know a frame it is waiting for
-will never arrive, which is exactly what an unallocated chunk is -- is a great
-deal more machinery for that fraction. `--chunk` is the memory knob.
+sort, group. Two chunks are in flight: the next is dispatched before the last is
+waited for and grouped, so the threads have frames to work on meanwhile. (One at
+a time until 29 December, every thread idle while the main one grouped: 0.44 s
+of 2.65 on Graeme's 36 core M5 Ultra, the 16M sweep with `--gpu`.) The
+alternative -- a reorder buffer that has to know a frame it is waiting for will
+never arrive, which is exactly what an unallocated chunk is -- is a great deal
+more machinery. `--chunk` is the memory knob.
 
 A gap in the frame numbering is not an error. An unallocated chunk is a frame the
 writer never received; nothing can be connected across a frame that does not

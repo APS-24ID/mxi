@@ -16,13 +16,17 @@
 // the grouping is inherently sequential -- a reflection spans frames and a
 // component is only finished when a frame arrives without it. Frames therefore
 // have to reach the grouping in order, and they are collected a chunk at a
-// time: dispatch a chunk, wait for it, sort it, group it. A chunk is a few
-// frames per thread, so the barrier costs a fraction of one frame's latency
-// per chunk and the alternative -- resequencing a stream whose frame numbers
-// may have gaps in it, since a chunk the writer never received is a frame that
-// does not exist -- is a great deal more machinery for that fraction.
+// time: dispatch a chunk, wait for it, sort it, group it -- with the next chunk
+// already dispatched, so that the threads work on it while this one is waited
+// for and grouped. A chunk is a few frames per thread. Until 29 December one
+// was in flight at a time, and every thread stood idle while the main one
+// grouped: a sixth of the time on 36 threads. The alternative -- resequencing a
+// stream whose frame numbers may have gaps in it, since a chunk the writer
+// never received is a frame that does not exist -- is a great deal more
+// machinery.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -1138,9 +1142,14 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
                                 static_cast<std::size_t>(info.width),
                                 options.grouping);
 
-  mxi::work::Queue<std::string> queue(
-      static_cast<std::size_t>(options.threads) * 4);
-  Chunk chunk;
+  // A frame to read, and the chunk it belongs to.
+  struct Work {
+    std::string key;
+    Chunk *chunk = nullptr;
+  };
+  mxi::work::Queue<Work> queue(static_cast<std::size_t>(options.threads) * 4);
+  // Two chunks, turn about: one being grouped, one being read.
+  std::array<Chunk, 2> chunks;
   std::atomic<std::uint64_t> read{0};
   std::atomic<std::uint64_t> missing{0};
   // Pixels above the trusted range, masked before thresholding.
@@ -1178,12 +1187,17 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
       // flight is otherwise waited on forever.
       struct Leaving {
         std::atomic<std::int32_t> &live;
-        Chunk &chunk;
+        std::array<Chunk, 2> &chunks;
+        mxi::work::Queue<Work> &queue;
         ~Leaving() {
-          if (live.fetch_sub(1) == 1)
-            chunk.abandon();
+          if (live.fetch_sub(1) == 1) {
+            // Nobody left to take from the queue: a push would wait on it.
+            queue.close();
+            for (Chunk &chunk : chunks)
+              chunk.abandon();
+          }
         }
-      } leaving{live, chunk};
+      } leaving{live, chunks, queue};
 
       std::unique_ptr<mxi::series::Reader> reader;
       try {
@@ -1192,6 +1206,9 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
         // The keys this thread would have taken are still in the queue for the
         // others; only if every thread fails does the run stop.
         mxi::eprint("thread %d: %s\n", i, error.what());
+        const std::lock_guard<std::mutex> lock(first_error_mutex);
+        if (first_error.empty())
+          first_error = error.what();
         return;
       }
 
@@ -1199,8 +1216,9 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
       FrameBuffer narrowed;       // --gpu-force: a 32-bit frame as 16 bits
       mxi::decompress::Rows rows; // the CPU's default, a row at a time
       mxi::series::Frame frame;
-      std::string key;
-      while (queue.pop(&key)) {
+      Work work;
+      while (queue.pop(&work)) {
+        const std::string &key = work.key;
         Found found;
         bool have = false;
         try {
@@ -1329,7 +1347,7 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
           if (first_error.empty())
             first_error = error.what();
         }
-        chunk.done(have ? &found : nullptr);
+        work.chunk->done(have ? &found : nullptr);
       }
     });
   }
@@ -1354,28 +1372,36 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
     progress.emplace("finding spots", static_cast<double>(frames_total),
                      "images");
 
-  const auto run = [&](std::size_t frames) {
-    chunk.expect(frames);
-    for (std::size_t i = 0; i < frames; i++) {
-      if (!queue.push(waiting[i])) {
-        // The queue only closes at the end, but if it ever did, the chunk
-        // still has to be balanced.
-        chunk.done(nullptr);
-      }
+  // The frames of each chunk in flight, 0 for one that is not; the chunk to
+  // dispatch into next, the other being the older.
+  std::array<std::size_t, 2> in_flight{0, 0};
+  std::size_t next = 0;
+  // Every thread has gone, with frames still to read: said once, a failure,
+  // and the end of the run.
+  bool abandoned = false;
+  const auto nobody_left = [&]() {
+    if (!abandoned) {
+      mxi::eprint("every thread has gone, so the rest of the series cannot be "
+                  "read; stopping with what was grouped so far\n");
+      failed++;
     }
-    waiting.erase(waiting.begin(),
-                  waiting.begin() + static_cast<std::ptrdiff_t>(frames));
+    abandoned = true;
+    stop = true;
+  };
 
+  // A chunk's frames waited for, and grouped.
+  const auto group = [&](std::size_t which) {
+    Chunk &chunk = chunks[which];
+    const std::size_t frames = in_flight[which];
+    if (frames == 0)
+      return;
+    in_flight[which] = 0;
     const std::vector<Found> collected = chunk.collect();
     frames_done += frames;
     if (progress)
       progress->update(static_cast<double>(frames_done));
-    if (chunk.abandoned()) {
-      mxi::eprint("every thread has gone, so the rest of the series cannot be "
-                  "read; stopping with what was grouped so far\n");
-      failed++;
-      stop = true;
-    }
+    if (chunk.abandoned())
+      nobody_left();
     for (const Found &found : collected) {
       const std::int64_t z = found.number + options.z_offset;
       if (any && z <= highest) {
@@ -1402,6 +1428,26 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
       any = true;
       grouped++;
     }
+  };
+
+  // A chunk dispatched, then the one before it grouped while its frames are
+  // read.
+  const auto run = [&](std::size_t frames) {
+    Chunk &chunk = chunks[next];
+    in_flight[next] = frames;
+    chunk.expect(frames);
+    for (std::size_t i = 0; i < frames; i++) {
+      // Closed early only when every thread has gone; the chunk is balanced
+      // all the same.
+      if (!queue.push({waiting[i], &chunk})) {
+        chunk.done(nullptr);
+        nobody_left();
+      }
+    }
+    waiting.erase(waiting.begin(),
+                  waiting.begin() + static_cast<std::ptrdiff_t>(frames));
+    next = 1 - next;
+    group(next);
   };
 
   while (!stop) {
@@ -1435,10 +1481,13 @@ std::int32_t find_one(Options options, std::size_t index, mxi::Timing &timing,
     }
 
     // Whole chunks while more may arrive; whatever is left once nothing can.
-    while (waiting.size() >= options.chunk)
+    while (!abandoned && waiting.size() >= options.chunk)
       run(options.chunk);
-    if (stop && !waiting.empty())
+    if (stop && !abandoned && !waiting.empty())
       run(waiting.size());
+    // Nothing more to dispatch for now, or at all: the last chunk grouped too,
+    // the older being so already.
+    group(1 - next);
 
     if (!stop)
       sleep_for(options.poll_milliseconds);

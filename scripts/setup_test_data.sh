@@ -74,7 +74,7 @@ step() {
   fi
 }
 
-step process "$master"
+step process "$master" --keep-all
 step convert refined.rflx      # refined.expt, refined.refl
 step convert symmetrized.rflx  # symmetrized.expt, symmetrized.refl
 

@@ -289,9 +289,11 @@ moved to "Closed"; 52 and 53, paused and never closed, out of it; 34, 35, 49 and
   boxes on every thread queued them on one lock in macOS's allocator. Boxes
   reuse each other's arrays now (`src/box_pool.hh`), the masks are looked
   through in parallel, and `--timing` asks the allocator for its figures less
-  often, which had been 0.4 s of "the chunks' rest": to be timed there. Left:
-  reading and writing `.rflx` over all the steps 2.1 s and `mxi export` 0.64,
-  each on one thread (item 95, parked when it was a smaller share);
+  often, which had been 0.4 s of "the chunks' rest": integration 6.47 s to 5.70,
+  timed without it, and its system time 16.5 s to 9.3. Left:
+  writing `refined.rflx` and `scaled.rflx` 0.6 s and `mxi export` 0.6, each on
+  one thread, the other steps' files being in memory under `mxi process` since
+  (item 95);
   `mxi symmetry` merging in P1 and normalising 0.93; learning profiles 0.54,
   sixteen blocks whatever the threads; the device's queue of two batches, 0.13
   waited for; the error model's sorts and sums, 0.35 in
@@ -596,8 +598,10 @@ moved to "Closed"; 52 and 53, paused and never closed, out of it; 34, 35, 49 and
     (the scan-varying experiment list's JSON, or the summary). If it ever
     matters: time the parts first; then chunks compressed in parallel and
     written raw (H5Dwrite_chunk, the bytes the filter would write), reading
-    likewise. Not: keeping steps' output in memory between them, tried and
-    reverted (its revert's commit message, 15 November, says why).
+    likewise. On 29 December `mxi process` stopped writing five of its seven
+    files, handing them on in memory (docs/process.md, "What it writes") --
+    where on 14 November it had done so and written them all the same, for no
+    gain, reverted. The two left, and each step run by hand, are as above.
 * **94.** **speed -- x86's remaining calls for fmax and fmin.** GCC calls the C
     library for std::fmax and std::fmin -- their NaN rules are not maxsd's --
     where ARM has an instruction: indexing's choice of basis made 1.9 billion

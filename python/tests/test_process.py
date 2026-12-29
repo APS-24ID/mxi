@@ -191,7 +191,55 @@ def test_a_failure_picking_up_says_how_to_go_on(strong):
     assert run.returncode != 0
     failed = run.stderr.split("stopped at step ")[1].split(",")[0]  # "2 of 6"
     assert failed.endswith("of 6")
+    # The files between are kept in memory; what the failing step was given is
+    # written, so that the commands said can be run.
+    given = run.stderr.split("or all that remains:\n  mxi process ")[1].split()[0]
+    assert (strong / given).exists()
+    if given != "strong.rflx":
+        assert f"{given} written, to go on from" in run.stdout
     assert "or all that remains:\n  mxi process " in run.stderr and "-j 2" in run.stderr
+
+
+DATA = os.environ.get("MXI_SYMMETRY_DATA")
+
+
+@pytest.mark.skipif(not DATA, reason="set MXI_SYMMETRY_DATA")
+def test_the_files_between_are_written_only_if_asked_or_there_already(tmp_path):
+    # Graeme, 29 December: refined.rflx and scaled.rflx hold all a run that
+    # succeeds has to say; the others only where a step fails.
+    import h5py
+    import hdf5plugin  # noqa: F401
+    import numpy as np
+
+    def process(name, *words, before=()):
+        where = tmp_path / name
+        where.mkdir()
+        for old in before:
+            (where / old).write_text("from an earlier run")
+        run = subprocess.run(
+            [MXI, "process", DATA, "-j", "2", *words],
+            capture_output=True,
+            text=True,
+            cwd=where,
+        )
+        assert run.returncode == 0, run.stderr
+        return where, run.stdout
+
+    bare, said = process("bare")
+    assert sorted(p.name for p in bare.glob("*.rflx")) == ["scaled.rflx"]
+    assert (bare / "scaled.mtz").exists()
+    assert "Wrote symmetrized.rflx (kept in memory, not on disk)" in said
+    kept, said = process("kept", "--keep-all")
+    assert (kept / "symmetrized.rflx").exists() and "kept in memory" not in said
+    # One there already is brought up to date, not left as if it were this run's.
+    old, _ = process("old", before=["symmetrized.rflx"])
+    assert h5py.is_hdf5(old / "symmetrized.rflx")
+
+    with h5py.File(bare / "scaled.rflx") as a, h5py.File(kept / "scaled.rflx") as b:
+        a, b = a["reflections/0"], b["reflections/0"]
+        assert list(a) == list(b)
+        for column in a:
+            assert np.array_equal(a[column][()], b[column][()], equal_nan=True), column
 
 
 def test_a_report_on_a_cut_summary_leaves_out_what_was_left_out(strong):

@@ -22,10 +22,12 @@ extern "C" {
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 
+#include "parallel.hh"
 #include "shoebox.hh"
 
 namespace mxi {
@@ -1085,7 +1087,76 @@ std::time_t now() { return std::time(nullptr); }
 
 } // namespace
 
+namespace {
+
+// A file held in memory (Handover).
+struct Held {
+  bool to_disk = false; // written to disk as well
+  bool written = false; // whether it has come yet
+  std::string creator;
+  std::optional<json::Value> experiments;
+  std::optional<Table> reflections;
+  std::optional<json::Value> summary;
+};
+
+bool g_handing_over = false;
+
+// By path, as the programs name it. Under lock(); each held by a pointer, so
+// that one being read is not copied, nor freed, under it.
+std::map<std::string, std::shared_ptr<const Held>> &held_files() {
+  static std::map<std::string, std::shared_ptr<const Held>> files;
+  return files;
+}
+
+// The file at `path` if it is held; else none, and it is for the disk.
+std::shared_ptr<const Held> held(const std::string &path) {
+  const std::lock_guard<std::mutex> guard(lock());
+  const auto it = held_files().find(path);
+  if (it == held_files().end() || !it->second->written)
+    return nullptr;
+  return it->second;
+}
+
+// A table as a file would give it back: its columns, each in the type its kind
+// has in a file, and its shoeboxes; a column of no kind refused as writing it
+// is. The columns at once, a million rows of thirty being some 400 MB.
+Table as_filed(const Table &table) {
+  Table out;
+  out.nrows = table.nrows;
+  out.identifiers = table.identifiers;
+  const std::vector<std::string> names = table.names();
+  std::vector<Column> columns(names.size());
+  for_each_block(names.size(), [&](std::size_t k) {
+    const Column &from = table.at(names[k]);
+    const ColumnKind *kind = kind_of_type(from.type);
+    if (!kind)
+      throw Error("the column " + names[k] + " is of type " + from.type +
+                  ", which a .rflx has no place for");
+    Column &to = columns[k];
+    to = from;
+    if (from.type == "bool")
+      for (std::int64_t &v : to.ints)
+        v = v != 0 ? 1 : 0;
+    else if (kind->integral && from.type != "std::size_t")
+      for (std::int64_t &v : to.ints)
+        v = static_cast<std::int32_t>(v);
+  });
+  for (std::size_t k = 0; k < names.size(); ++k)
+    out.set(names[k], std::move(columns[k]));
+  for (const auto &[name, opaque] : table.opaque()) {
+    if (name != "shoebox")
+      throw Error("the column " + name + " is of type " + opaque.type +
+                  ", which a .rflx has no place for");
+    out.set_opaque(name, opaque);
+  }
+  return out;
+}
+
+} // namespace
+
 bool is_hdf5(const std::string &path) {
+  if (held(path))
+    return true;
   std::ifstream in(path, std::ios::binary);
   char signature[8] = {};
   in.read(signature, sizeof signature);
@@ -1094,6 +1165,8 @@ bool is_hdf5(const std::string &path) {
 }
 
 bool has_experiments(const std::string &path) {
+  if (const auto file = held(path))
+    return file->experiments.has_value();
   if (!is_hdf5(path))
     return false;
   const std::lock_guard<std::mutex> guard(lock());
@@ -1144,7 +1217,9 @@ void write_outputs(const Outputs &out, const json::Value *experiments,
 std::string describe(const Outputs &out, bool experiments, bool reflections) {
   std::vector<std::string> names;
   if (!out.rflx.empty())
-    names.push_back(out.rflx);
+    names.push_back(out.rflx + (in_memory_only(out.rflx)
+                                    ? " (kept in memory, not on disk)"
+                                    : ""));
   if (!out.expt.empty() && experiments)
     names.push_back(out.expt);
   if (!out.refl.empty() && reflections)
@@ -1167,6 +1242,8 @@ void set_uncompressed(bool on) {
 }
 
 std::optional<json::Value> read_summary(const std::string &path) {
+  if (const auto file = held(path))
+    return file->summary;
   const std::lock_guard<std::mutex> guard(lock());
   const Quiet quiet;
   H file(H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose);
@@ -1179,6 +1256,8 @@ std::optional<json::Value> read_summary(const std::string &path) {
 }
 
 std::string read_creator(const std::string &path) {
+  if (const auto file = held(path))
+    return file->creator;
   const std::lock_guard<std::mutex> guard(lock());
   const Quiet quiet;
   H file(H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose);
@@ -1188,6 +1267,8 @@ std::string read_creator(const std::string &path) {
 }
 
 std::optional<json::Value> read_experiments(const std::string &path) {
+  if (const auto file = held(path))
+    return file->experiments;
   const std::lock_guard<std::mutex> guard(lock());
   const Quiet quiet;
   H file(H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose);
@@ -1201,6 +1282,11 @@ std::optional<json::Value> read_experiments(const std::string &path) {
 
 std::optional<Table> read_reflections(const std::string &path,
                                       std::vector<std::string> *skipped) {
+  if (const auto file = held(path)) {
+    if (!file->reflections)
+      return std::nullopt;
+    return as_filed(*file->reflections);
+  }
   const std::lock_guard<std::mutex> guard(lock());
   const Quiet quiet;
   H file(H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT), H5Fclose);
@@ -1299,9 +1385,11 @@ std::optional<Table> read_reflections(const std::string &path,
   return table;
 }
 
-void write(const std::string &path, const json::Value *experiments,
-           const Table *reflections, const std::string &creator, bool compress,
-           const json::Value *summary) {
+namespace {
+
+void write_file(const std::string &path, const json::Value *experiments,
+                const Table *reflections, const std::string &creator,
+                bool compress, const json::Value *summary) {
   const std::lock_guard<std::mutex> guard(lock());
   const Quiet quiet;
   struct Setting {
@@ -1349,6 +1437,96 @@ void write(const std::string &path, const json::Value *experiments,
   if (failed)
     throw Error("cannot move " + partial + " to " + path + ": " +
                 failed.message());
+}
+
+} // namespace
+
+void write(const std::string &path, const json::Value *experiments,
+           const Table *reflections, const std::string &creator, bool compress,
+           const json::Value *summary) {
+  bool expected = false, to_disk = true;
+  {
+    const std::lock_guard<std::mutex> guard(lock());
+    const auto it = held_files().find(path);
+    if (it != held_files().end()) {
+      expected = true;
+      to_disk = it->second->to_disk;
+    }
+  }
+  if (expected) {
+    if (experiments && !experiments->is_object())
+      throw Error("an experiment list that is not a dictionary");
+    auto file = std::make_shared<Held>();
+    file->to_disk = to_disk;
+    file->written = true;
+    file->creator = creator;
+    if (experiments)
+      file->experiments = *experiments;
+    if (reflections)
+      file->reflections = as_filed(*reflections);
+    if (summary && summary->is_object())
+      file->summary = *summary;
+    // On disk first where it goes there: one that could not be written is not
+    // held as though it had been.
+    if (to_disk)
+      write_file(path, experiments, reflections, creator, compress, summary);
+    const std::lock_guard<std::mutex> guard(lock());
+    held_files()[path] = std::move(file);
+    return;
+  }
+  write_file(path, experiments, reflections, creator, compress, summary);
+}
+
+Handover::Handover() {
+  const std::lock_guard<std::mutex> guard(lock());
+  if (g_handing_over)
+    throw std::logic_error("two rflx::Handovers at once");
+  g_handing_over = true;
+}
+
+Handover::~Handover() {
+  const std::lock_guard<std::mutex> guard(lock());
+  held_files().clear();
+  g_handing_over = false;
+}
+
+void Handover::expect(const std::string &path, bool to_disk) {
+  auto file = std::make_shared<Held>();
+  file->to_disk = to_disk;
+  const std::lock_guard<std::mutex> guard(lock());
+  held_files()[path] = std::move(file);
+}
+
+void Handover::drop(const std::string &path) {
+  const std::lock_guard<std::mutex> guard(lock());
+  held_files().erase(path);
+}
+
+std::vector<std::string> Handover::save() {
+  std::vector<std::pair<std::string, std::shared_ptr<const Held>>> files;
+  {
+    const std::lock_guard<std::mutex> guard(lock());
+    for (const auto &[path, file] : held_files())
+      if (file->written && !file->to_disk)
+        files.emplace_back(path, file);
+  }
+  std::vector<std::string> saved;
+  for (const auto &[path, file] : files) {
+    write_file(path, file->experiments ? &*file->experiments : nullptr,
+               file->reflections ? &*file->reflections : nullptr, file->creator,
+               false, file->summary ? &*file->summary : nullptr);
+    auto now_there = std::make_shared<Held>(*file);
+    now_there->to_disk = true;
+    const std::lock_guard<std::mutex> guard(lock());
+    held_files()[path] = std::move(now_there);
+    saved.push_back(path);
+  }
+  return saved;
+}
+
+bool in_memory_only(const std::string &path) {
+  const auto file = held(path);
+  return file && !file->to_disk;
 }
 
 } // namespace rflx

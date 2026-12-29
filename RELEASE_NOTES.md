@@ -14,6 +14,11 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
   the three kernels as the reference (docs/gpu.md, "The threshold a row at a time
   on the device"); MXI_GPU_STAGE0, MXI_GPU_STAGE2 and MXI_GPU_FUSED choose among
   those, so they now want it.
+- mxi process writes refined.rflx, scaled.rflx and scaled.mtz, which hold what a
+  run that succeeds found; the other steps' files are handed on in memory and
+  written only where the next step fails, or with the new --keep-all. A script
+  that reads strong.rflx, indexed.rflx, integrated.rflx or symmetrized.rflx
+  after mxi process wants --keep-all (docs/process.md).
 - Less left to one thread, for machines with many: mxi find groups one chunk of
   frames while the next is read; mxi index scores its candidate cells, and mxi
   refine works out its residuals, on every thread; mxi integrate keeps its

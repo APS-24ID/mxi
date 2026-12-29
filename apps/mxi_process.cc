@@ -22,11 +22,19 @@
 // given -j, so no step's threads are another's. What it costs: a step that
 // crashes takes the run with it, without the message below of where it
 // stopped; a step that fails, and returns, keeps it.
+//
+// Nor through files, since 29 December (Graeme: refined.rflx and scaled.rflx
+// hold all the unique information of a run that succeeds): those two are
+// written, and every other step's output handed to the next in memory
+// (rflx::Handover), written only if that step fails -- strong.rflx where
+// indexing does -- or with --keep-all. Every row found is a row of
+// refined.rflx, every row integrated one of scaled.rflx.
 
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <vector>
@@ -50,6 +58,9 @@ const char *const kUsage =
     "integrate, symmetry, scale and export, each on the file the one before\n"
     "wrote, as a script of them would run them. Stops at a step that fails,\n"
     "saying which, its log, and the command to run it again.\n"
+    "Writes refined.rflx, scaled.rflx and scaled.mtz. The other steps' files\n"
+    "are handed on in memory, and written only where the next step fails, or\n"
+    "where one of that name is there already, from an earlier run.\n"
     "Or given one .rflx, it picks up after the step that wrote it and\n"
     "finishes: a cluster from mxi correlation --write-clusters is scaled and\n"
     "exported; strong.rflx is indexed, and so on.\n"
@@ -70,6 +81,9 @@ const char *const kUsage =
     "  --d-min-auto      mxi scale --d-min-auto: the limit from CC half\n"
     "  --anomalous       mxi scale --anomalous: Friedel mates apart, for a\n"
     "                    strong anomalous signal\n"
+    "  --keep-all        every step's file written: imported, strong, "
+    "indexed,\n"
+    "                    integrated and symmetrized.rflx too\n"
     "  --dry-run         the commands, printed; nothing run\n"
     "  --timing          to every step that times itself (find to scale),\n"
     "                    and at the end each step's time, import and export\n"
@@ -190,10 +204,10 @@ std::string ends(const std::string &s, std::size_t n) {
 int mxi_process_main(int argc, char **argv) {
   using namespace mxi;
   const std::set<std::string> known = {
-      "--gpu",       "--cell",     "--space-group",    "--d-min-auto",
-      "--dry-run",   "--no-joint", "--small-molecule", "--help",
-      "-h",          "--timing",   "--anomalous",      "--one-pass",
-      "--max-memory"};
+      "--gpu",        "--cell",     "--space-group",    "--d-min-auto",
+      "--dry-run",    "--no-joint", "--small-molecule", "--help",
+      "-h",           "--timing",   "--anomalous",      "--one-pass",
+      "--max-memory", "--keep-all"};
   const std::set<std::string> takes_value = {"--cell", "--space-group",
                                              "--max-memory"};
   Arguments args = parse_arguments(argc, argv, known, takes_value);
@@ -351,20 +365,44 @@ int mxi_process_main(int argc, char **argv) {
     shared += " -j " + threads[1];
   if (timing)
     shared += " --timing";
+  const bool keep_all = args.has("--keep-all");
+  if (keep_all)
+    shared += " --keep-all";
   // Each step's time, for --timing's table at the end -- the steps' own
   // tables say where in each the time went; this, which step took it.
   Timing whole(timing);
+  rflx::Handover handover;
+  bool left_unwritten = false;
   const std::size_t n = steps.size();
   for (std::size_t i = 0; i < n; ++i) {
     const Step &s = steps[i];
     mxi::print("\n== mxi process: step %zu of %zu: %s\n\n", i + 1, n,
                shown(s).c_str());
+    if (ends(s.output, 5) == ".rflx") {
+      // On disk: what holds a run, everything if asked, and a file already
+      // there, which would else be left beside this run's as if it were its.
+      std::error_code unknown;
+      const bool to_disk = keep_all || s.output == "refined.rflx" ||
+                           s.output == "scaled.rflx" ||
+                           std::filesystem::exists(s.output, unknown);
+      handover.expect(s.output, to_disk);
+      left_unwritten = left_unwritten || !to_disk;
+    }
     const double began = Timing::now();
     const std::int32_t code = run(s);
     whole.add("mxi " + s.name, Timing::now() - began);
     if (code != 0) {
       whole.report();
       mxi::print("\n");
+      // What it was given, on disk for the commands below.
+      try {
+        for (const std::string &path : handover.save())
+          mxi::print("mxi process: %s written, to go on from\n", path.c_str());
+      } catch (const std::exception &e) {
+        mxi::eprint("mxi process: what the step was given could not be "
+                    "written: %s\n",
+                    e.what());
+      }
       mxi::eprint("mxi process: stopped at step %zu of %zu, mxi %s, which "
                   "failed (exit %d): its output is above, and in "
                   "mxi_%s.log. Once it is put right, run it again --\n"
@@ -378,11 +416,16 @@ int mxi_process_main(int argc, char **argv) {
                   shared.c_str());
       return code;
     }
+    if (i > 0)
+      handover.drop(steps[i - 1].output);
   }
   mxi::print("\nmxi process: all %zu steps done: the scaled data and their "
              "merging statistics in scaled.rflx (mxi show, mxi report), an "
              "unmerged MTZ in scaled.mtz.\n",
              n);
+  if (left_unwritten)
+    mxi::print("The other steps' files were kept in memory and not written: "
+               "--keep-all for them.\n");
   whole.report();
   return 0;
 }

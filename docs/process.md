@@ -2,7 +2,7 @@
 
 `mxi process` runs mxi's eight steps in turn -- import, find, index, refine,
 integrate, symmetry, scale, export -- each the command a script of them would
-run, on the file the step before wrote, with its own output and log. It is for
+run, on what the step before wrote, with its own output and log. It is for
 routine data: complete, well-described images that need no more than the
 options below. Data that need more are processed a step at a time, and
 `mxi process` can take over again from any step's file.
@@ -12,6 +12,7 @@ mxi process master.nxs --gpu -j 8 --d-min-auto
 mxi process master.nxs --cell 78,78,78,90,90,90 --space-group I213
 mxi process CIX*.nxs --no-joint --d-min-auto     # several crystals, a sweep each
 mxi process strong.rflx -j 8                     # from the step after the file's
+mxi process master.nxs --keep-all                # every step's file, not only the last
 mxi process master.nxs --dry-run                 # the commands, printed, none run
 ```
 
@@ -67,6 +68,7 @@ flowchart LR
 | `--d-min-auto` | scale | `--d-min-auto`: the resolution limit from CC½ |
 | `--anomalous` | scale | `--anomalous`: Friedel mates apart, for a strong anomalous signal |
 | `--one-pass`, `--max-memory GB` | integrate | the same: one pass over the images whatever its memory, or the budget beyond which two are taken (docs/integration.md) |
+| `--keep-all` | -- | every step's file written ("What it writes", below) |
 | `--dry-run` | -- | the commands printed, none run |
 | `--timing` | every step but import and export, which have nothing to time | `--timing`; and at the end mxi process's own table, each step's time -- its peak memory the run's so far, the steps one process |
 
@@ -113,6 +115,34 @@ mxi process: masked.rflx: after mxi_untrusted, which wrote it -- from mxi find o
 mxi process: --cell not used: its step is done already
 ```
 
+## What it writes
+
+`refined.rflx`, `scaled.rflx` and `scaled.mtz`, with the logs. Between them the
+two hold what the run found: every spot is a row of `refined.rflx`, with its
+shoebox and its index, and every reflection integrated a row of `scaled.rflx`,
+its raw intensities beside the scale, the summary of each step in both. The
+other five -- imported, strong, indexed, integrated and symmetrized -- are handed
+from step to step in memory, and written only
+
+* where the step they are for fails: `strong.rflx` where indexing does, so that
+  the commands said below can be run;
+* where there is a file of that name already, from an earlier run or a step by
+  hand, which would otherwise be left as if it were this run's;
+* with `--keep-all`: every one.
+
+The results are the same bytes either way. From the two files alone, scaling
+again is `mxi scale scaled.rflx --d-min 1.6`, the same as from
+`symmetrized.rflx`; another try at the symmetry, `mxi symmetry scaled.rflx`;
+integration, `mxi integrate refined.rflx`. Indexing again is not to be had from
+`refined.rflx`, which has its lattice: `mxi import` and `mxi find` first, or a
+run with `--keep-all`. A run killed, or a step that crashes, leaves what is on
+disk by then: `refined.rflx` once refinement is done.
+
+(Graeme, 29 December. Handing the files on in memory was tried on 14 November
+and taken out the next day, 33.3 s against 33.4 on an M4 Max: every file was
+still written, and each table copied besides, on one thread. Not writing them is
+the difference, and copying a column a thread.)
+
 ## When a step fails
 
 A step that fails stops it, at once: which step, its exit code, where its
@@ -130,6 +160,7 @@ flowchart TD
 ```
 
 ```
+mxi process: strong.rflx written, to go on from
 mxi process: stopped at step 3 of 8, mxi index, which failed (exit 1): its
 output is above, and in mxi_index.log. Once it is put right, run it again --
   mxi index strong.rflx -j 8

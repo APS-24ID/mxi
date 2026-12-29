@@ -60,6 +60,9 @@ checklist (its section 8) as reader and writer. The points mxi depends on:
 * Root attributes: `format = "dxtbx_h5"`, `format_version = 1`, `creator` the
   program that wrote it -- `"mxi_find"`, `"mxi_correlation"` -- by which `mxi
   process` knows where to go on from a file (docs/process.md), `timestamp`.
+* Under `mxi process` some are not written at all: a step's output is handed to
+  the next in memory, reading as the file would (docs/process.md, "What it
+  writes").
 * `/experiments`, always: every step's file carries the models as that step left
   them.
 * `/reflections/0`, one table, its rows' experiments by `id`, as mxi's tables are

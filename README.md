@@ -234,7 +234,9 @@ the command above, run as it would be by hand, with its own output and log;
 data needing more than these options are processed a step at a time. A step
 that fails stops it: which step, its exit code, its log, and how to go on once
 it is put right -- the step's own command, or `mxi process` on its input for
-all that remains. Where it starts, where each option goes, and how to go on,
+all that remains. It writes `refined.rflx`, `scaled.rflx` and `scaled.mtz`; the
+other steps' files stay in memory, and are written only where the next step
+fails, or with `--keep-all`. Where it starts, where each option goes, and how to go on,
 with their flows: [`docs/process.md`](docs/process.md).
 
 Each step reads the last one's file and writes its own, under the name shown

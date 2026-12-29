@@ -210,6 +210,66 @@ TEST(shoeboxes_past_one_written_piece_come_back_the_same) {
   }
 }
 
+TEST(a_file_handed_on_in_memory_reads_as_the_file_does) {
+  // mxi process's steps: what one writes the next is given, no file between.
+  const json::Value tree = awkward_tree();
+  const Table t = every_column();
+  const std::string path = scratch("handed.rflx");
+  const std::string filed = scratch("filed.rflx");
+  std::remove(path.c_str());
+  rflx::write(filed, &tree, &t, "mxi_tests", false, &tree);
+  {
+    rflx::Handover handover;
+    check::is_true(!rflx::is_hdf5(path), "nothing there before");
+    handover.expect(path, false);
+    rflx::write(path, &tree, &t, "mxi_tests", false, &tree);
+    check::is_true(bytes_of(path).empty(), "nothing on disk");
+    check::is_true(rflx::in_memory_only(path), "said to be in memory");
+    check::is_true(rflx::is_hdf5(path) && rflx::has_experiments(path),
+                   "taken for a .rflx");
+    check::is_true(rflx::read_creator(path) == "mxi_tests", "its writer");
+    // The same as the file's, each by writing both out as DIALS's.
+    const std::string a = scratch("a"), b = scratch("b");
+    json::dump_file(a, *rflx::read_experiments(path));
+    json::dump_file(b, *rflx::read_experiments(filed));
+    check::is_true(bytes_of(a) == bytes_of(b), "the same experiments");
+    json::dump_file(a, *rflx::read_summary(path));
+    check::is_true(bytes_of(a) == bytes_of(b), "the same summary");
+    write_reflections(a, read_reflections(path));
+    write_reflections(b, read_reflections(filed));
+    check::is_true(bytes_of(a) == bytes_of(b), "the same reflections");
+    // Saved, where the next step has failed: the file as it would have been.
+    const std::vector<std::string> saved = handover.save();
+    check::is_true(saved == std::vector<std::string>{path}, "saved, and said");
+    check::is_true(handover.save().empty(), "once");
+    check::is_true(!rflx::in_memory_only(path), "on disk now");
+    handover.drop(path);
+    write_reflections(a, read_reflections(path));
+    check::is_true(bytes_of(a) == bytes_of(b), "read back from the disk");
+    std::remove(a.c_str());
+    std::remove(b.c_str());
+  }
+  std::remove(path.c_str());
+  std::remove(filed.c_str());
+}
+
+TEST(a_file_expected_on_disk_too_is_and_one_not_expected_is_a_file) {
+  const Table t = every_column();
+  const std::string both = scratch("both.rflx"), other = scratch("other.rflx");
+  {
+    rflx::Handover handover;
+    handover.expect(both, true);
+    rflx::write(both, nullptr, &t, "mxi_tests");
+    rflx::write(other, nullptr, &t, "mxi_tests");
+    check::is_true(!rflx::in_memory_only(both) && !rflx::in_memory_only(other),
+                   "neither in memory alone");
+    check::is_true(handover.save().empty(), "nothing to save");
+  }
+  check::is_true(rflx::is_hdf5(both) && rflx::is_hdf5(other), "both files");
+  std::remove(both.c_str());
+  std::remove(other.c_str());
+}
+
 TEST(a_column_the_format_has_no_place_for_is_refused_by_name) {
   Table t;
   t.nrows = 1;

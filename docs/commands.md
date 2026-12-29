@@ -494,6 +494,9 @@ The whole sequence, a step at a time: mxi import, find, index, refine,
 integrate, symmetry, scale and export, each on the file the one before
 wrote, as a script of them would run them. Stops at a step that fails,
 saying which, its log, and the command to run it again.
+Writes refined.rflx, scaled.rflx and scaled.mtz. The other steps' files
+are handed on in memory, and written only where the next step fails, or
+where one of that name is there already, from an earlier run.
 Or given one .rflx, it picks up after the step that wrote it and
 finishes: a cluster from mxi correlation --write-clusters is scaled and
 exported; strong.rflx is indexed, and so on.
@@ -513,6 +516,8 @@ exported; strong.rflx is indexed, and so on.
   --d-min-auto      mxi scale --d-min-auto: the limit from CC half
   --anomalous       mxi scale --anomalous: Friedel mates apart, for a
                     strong anomalous signal
+  --keep-all        every step's file written: imported, strong, indexed,
+                    integrated and symmetrized.rflx too
   --dry-run         the commands, printed; nothing run
   --timing          to every step that times itself (find to scale),
                     and at the end each step's time, import and export

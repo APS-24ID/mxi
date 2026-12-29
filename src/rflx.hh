@@ -98,6 +98,31 @@ std::optional<json::Value> read_summary(const std::string &path);
 //: sets it: "mxi_find", "mxi_correlation" -- or "" where it has none.
 std::string read_creator(const std::string &path);
 
+//: Files handed from one program to the next in this process, not through the
+//: disk (mxi process): while one of these exists, a .rflx it has been told to
+//: expect is kept in memory when it is written, and every reader here -- and
+//: read_experiments and read_reflections, which come here -- gives what the
+//: file would. What is kept is what a file keeps: a column a .rflx has no place
+//: for is refused the same. One at a time.
+class Handover {
+public:
+  Handover();
+  ~Handover(); //: What it holds is let go, written or not.
+  Handover(const Handover &) = delete;
+  Handover &operator=(const Handover &) = delete;
+
+  //: The next file written to `path` is kept; and written to disk as well if
+  //: `to_disk`.
+  void expect(const std::string &path, bool to_disk);
+  //: Done with: let go.
+  void drop(const std::string &path);
+  //: Every file held that is not on disk, written there; their paths.
+  std::vector<std::string> save();
+};
+
+//: Whether `path` was written, but is held in memory and is not on disk.
+bool in_memory_only(const std::string &path);
+
 //: Whether files are written with no filters at all: numbers are bitshuffle-
 //: LZ4 (HDF5 filter 32008) otherwise, which a reader must have -- h5py with
 //: hdf5plugin, DIALS's HDF5. mxi_convert --no-compress, for one that has not.

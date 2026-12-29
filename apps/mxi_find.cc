@@ -1006,6 +1006,11 @@ void report_written(const Options &options, std::size_t rows) {
                 written.c_str());
     return;
   }
+  if (mxi::rflx::in_memory_only(written)) {
+    mxi::print("Wrote %zu reflections to %s (kept in memory, not on disk)\n",
+               rows, written.c_str());
+    return;
+  }
   std::error_code ignored;
   const std::uintmax_t bytes = std::filesystem::file_size(written, ignored);
   mxi::print("Wrote %zu reflections to %s (%.1f MB%s)\n", rows, written.c_str(),

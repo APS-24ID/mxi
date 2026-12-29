@@ -64,6 +64,26 @@ Vec3 ray_through(const Experiment &e, double px_fast, double px_slow) {
 
 } // namespace
 
+TEST(the_pixel_table_is_the_panels_own_when_another_takes_its_place) {
+  // The same thread, the same address, another geometry: the next sweep's
+  // panel, or the refined one, where the last had been. Remembered by address
+  // the table was the last one's.
+  Panel p = simple_experiment(200.0).detector.panels[0];
+  p.image_size[0] = p.image_size[1] = 32;
+  p.parallax = true;
+  p.mu = 3.66;
+  p.thickness = 0.45;
+  const auto holds = [&](const char *when) {
+    const auto want = p.px_to_mm(5.5, 7.5);
+    const auto got = pixel_mm_table(p)[7 * 32 + 5];
+    check::is_true(got.first == want.first && got.second == want.second, when);
+  };
+  holds("the first panel");
+  p.origin.z *= 0.5;
+  p.origin.x += 3.0;
+  holds("the second, in its place");
+}
+
 TEST(a_spot_on_its_own_beam_has_no_angular_spread) {
   // One pixel, and the beam through its centre: the only angle in the sum is
   // zero. If this is not zero the pixel centre convention is wrong, and every

@@ -3,6 +3,7 @@
 #include "parallel.hh"
 
 #include <algorithm>
+#include <array>
 #include <cinttypes>
 #include <cmath>
 #include <cstdint>
@@ -256,15 +257,45 @@ Epsilon epsilon_at_mm(const KabschFrame &frame, const Panel &p, double mm_fast,
   return out;
 }
 
+namespace {
+
+//: What px_to_mm depends on, to compare one panel's with another's.
+std::array<double, 16> mm_geometry(const Panel &p) {
+  return {p.origin.x,
+          p.origin.y,
+          p.origin.z,
+          p.fast.x,
+          p.fast.y,
+          p.fast.z,
+          p.slow.x,
+          p.slow.y,
+          p.slow.z,
+          p.pixel_size[0],
+          p.pixel_size[1],
+          static_cast<double>(p.image_size[0]),
+          static_cast<double>(p.image_size[1]),
+          p.parallax ? 1.0 : 0.0,
+          p.mu,
+          p.thickness};
+}
+
+} // namespace
+
 const std::vector<std::pair<double, double>> &pixel_mm_table(const Panel &p) {
-  // Each thread remembers the last panel it asked for and its table: the key
-  // made and the lock taken only when a thread first meets a panel. Taken on
-  // every call, as first written, 16 threads building boxes queued on the lock
-  // -- ferritin's opening 10.3 s to 17.0 (Graeme).
-  thread_local const Panel *last_panel = nullptr;
+  // Each thread remembers the last geometry it asked for and its table: the
+  // key made and the lock taken only when a thread first meets a panel. Taken
+  // on every call, as first written, 16 threads building boxes queued on the
+  // lock -- ferritin's opening 10.3 s to 17.0 (Graeme).
+  //
+  // The geometry, not the panel's address, which it was until 29 December: a
+  // thread that outlives a run's models -- the calling thread, and the pool's
+  // -- could meet the next sweep's panel, or the refined one, where the last
+  // had been, and be given the last one's table.
+  thread_local std::array<double, 16> last_geometry;
   thread_local const std::vector<std::pair<double, double>> *last_table =
       nullptr;
-  if (last_panel == &p && last_table != nullptr)
+  const std::array<double, 16> geometry = mm_geometry(p);
+  if (last_table != nullptr && last_geometry == geometry)
     return *last_table;
   static std::mutex lock;
   static std::map<std::string,
@@ -296,7 +327,7 @@ const std::vector<std::pair<double, double>> &pixel_mm_table(const Panel &p) {
     });
     slot = std::move(table);
   }
-  last_panel = &p;
+  last_geometry = geometry;
   last_table = slot.get();
   return *slot;
 }

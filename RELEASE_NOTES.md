@@ -17,8 +17,8 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
 - Less left to one thread, for machines with many: mxi find groups one chunk of
   frames while the next is read; mxi index scores its candidate cells, and mxi
   refine works out its residuals, on every thread; mxi integrate keeps its
-  threads from one step to the next, and lets its shoeboxes go in parallel. The
-  same results, byte for byte (docs/outstanding.md, 110).
+  threads from one step to the next, and a finished shoebox's memory for the
+  next. The same results, byte for byte (docs/outstanding.md, 110).
 
 **Changes commands**
 - mxi foreground writes foreground.rflx by default, for mxi-view --pixels, where

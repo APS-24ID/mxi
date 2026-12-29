@@ -211,7 +211,9 @@ struct MemoryNow {
   double committed = -1.0;   //: Linux with mimalloc: what it has committed
 };
 
-inline MemoryNow memory_now() {
+//: The allocator's part only if `allocator`: on macOS it is counted block by
+//: block under the allocator's locks, 4 ms with 4 GB of shoeboxes held.
+inline MemoryNow memory_now(bool allocator = true) {
   constexpr double kMB = 1024.0 * 1024.0;
   MemoryNow m;
 #if defined(_WIN32)
@@ -225,6 +227,8 @@ inline MemoryNow memory_now() {
   if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO,
                 reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
     m.resident = static_cast<double>(info.resident_size) / kMB;
+  if (!allocator)
+    return m;
   malloc_statistics_t stats{};
   malloc_zone_statistics(nullptr, &stats); // every zone
   m.heap_in_use = static_cast<double>(stats.size_in_use) / kMB;
@@ -238,7 +242,7 @@ inline MemoryNow memory_now() {
                    static_cast<double>(sysconf(_SC_PAGESIZE)) / kMB;
     std::fclose(f);
   }
-  if (mi_process_info != nullptr) {
+  if (allocator && mi_process_info != nullptr) {
     std::size_t e = 0, u = 0, sy = 0, rss = 0, prss = 0, commit = 0,
                 pcommit = 0, faults = 0;
     mi_process_info(&e, &u, &sy, &rss, &prss, &commit, &pcommit, &faults);

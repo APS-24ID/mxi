@@ -2955,10 +2955,12 @@ int run_integrate(int argc, char **argv) {
     // The process at the sample with the most resident: what the allocator
     // says of it, and so what lies outside the boxes.
     mxi::platform::MemoryNow memory_resident_most;
+    double t_sampling = 0.0;
     const bool timing_on = args.has("--timing");
     const auto sample_memory = [&]() {
       if (!timing_on)
         return;
+      const double t_start = now_wall();
       MemorySample now;
       for (const Shoebox &b : active)
         now.open += box_memory(b);
@@ -2984,9 +2986,15 @@ int run_integrate(int argc, char **argv) {
       if (now.open + now.held + now.groups >
           memory_together.open + memory_together.held + memory_together.groups)
         memory_together = now;
-      const mxi::platform::MemoryNow process = mxi::platform::memory_now();
-      if (process.resident > memory_resident_most.resident)
-        memory_resident_most = process;
+      // The allocator asked only where the process has grown by more than one
+      // part in fifty since it last was. Asked at every sample, twice a chunk,
+      // it was 0.4 s of a 6.9 s integration on Graeme's M5 Ultra, and counted
+      // as "the chunks' rest" (29 December).
+      const mxi::platform::MemoryNow process =
+          mxi::platform::memory_now(/*allocator=*/false);
+      if (process.resident > 1.02 * memory_resident_most.resident)
+        memory_resident_most = mxi::platform::memory_now();
+      t_sampling += now_wall() - t_start;
     };
     std::vector<std::size_t> active_rows;
     std::int32_t chunk_start = planned.empty() ? 0 : planned[0].bbox[4];
@@ -3821,9 +3829,10 @@ int run_integrate(int argc, char **argv) {
       // t_transform and t_fit are counted inside the loop too, with the
       // phases above them; "the chunks' rest" is the loop's wall less all.
       const double in_loop =
-          t_open + t_region + t_integrate + t_transform + t_fit;
+          t_open + t_region + t_integrate + t_transform + t_fit + t_sampling;
       if (t_loop > in_loop)
         timing.add("the chunks' rest", t_loop - in_loop);
+      timing.add("measuring memory, for --timing", t_sampling);
       timing.add("the summary, and the table", t_summary);
       timing.add("writing", t_write);
       timing.report(mxi::Stream::out);
@@ -3849,7 +3858,8 @@ int run_integrate(int argc, char **argv) {
                  memory_most.groups / 1e9, memory_most.n_groups);
       mxi::print("  the three together at most %.2f GB -- open %.2f, held "
                  "%.2f, groups %.2f -- of the process's peak %.2f GB; the rest "
-                 "the images, the tables and what the allocator keeps\n",
+                 "the images, the tables, arrays kept for the next boxes and "
+                 "what the allocator keeps\n",
                  (memory_together.open + memory_together.held +
                   memory_together.groups) /
                      1e9,

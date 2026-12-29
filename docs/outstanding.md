@@ -281,16 +281,20 @@ moved to "Closed"; 52 and 53, paused and never closed, out of it; 34, 35, 49 and
   thread, 19.4 on 18, 15.5 on 36. The heavy phases follow the threads (reading
   frames 20 times faster on 36 than on 1, opening shoeboxes 19, background and
   summation 27); some 9 s of the 15.5 were in phases that take as long on 36
-  threads as on 18. Done since, the same bytes, to be timed there: choosing the
-  basis (0.45 s), refinement's trial residuals (0.32), the spot finder's
-  grouping overlapped with the next chunk (0.44), integration's boxes let go in
-  parallel ("the chunks' rest", 0.92), and integration on the pool's threads in
-  place of new ones each call -- which may or may not be why profile fitting's
-  CPU side took 1.31 s on 18 and 1.27 on 36. Left:
+  threads as on 18. Done since, the same bytes: choosing the basis (0.45 s to
+  0.02), refinement's trial residuals (0.32 to 0.02), the spot finder's
+  grouping overlapped with the next chunk (find 2.82 to 2.04) -- 15.8 s to 14.2
+  with `--d-min-auto`. Integration on the pool's threads in place of new ones
+  each call took "preparing" 0.63 s to 0.35 and integration nowhere: freeing its
+  boxes on every thread queued them on one lock in macOS's allocator. Boxes
+  reuse each other's arrays now (`src/box_pool.hh`), the masks are looked
+  through in parallel, and `--timing` asks the allocator for its figures less
+  often, which had been 0.4 s of "the chunks' rest": to be timed there. Left:
   reading and writing `.rflx` over all the steps 2.1 s and `mxi export` 0.64,
   each on one thread (item 95, parked when it was a smaller share);
   `mxi symmetry` merging in P1 and normalising 0.93; learning profiles 0.54,
-  sixteen blocks whatever the threads; the error model's sorts and sums, 0.35 in
+  sixteen blocks whatever the threads; the device's queue of two batches, 0.13
+  waited for; the error model's sorts and sums, 0.35 in
   three fits. More blocks for the profiles change the order of a sum, and so the
   last digits; symmetry's might.
 

@@ -971,12 +971,18 @@ bool choose_basis(const std::vector<Vec3> &candidates,
           continue;
         }
         ++g_triples_scored;
-        const std::size_t count = score_basis(rows, points, tolerance, nullptr);
-        if (count > 0)
-          triples.push_back({count, volume, rows});
+        triples.push_back({0, volume, rows});
       }
     }
   }
+  // Scored at once, a triple at a time: each a pass over every point, 4060 of
+  // them for thirty candidates, and it was all on one thread -- 0.45 s of
+  // indexing's 1.14 on 36 cores (Graeme's M5 Ultra, 29 December). Each writes
+  // its own count, and they stay in the order made, so the choice is the same.
+  for_each_block(triples.size(), [&](std::size_t t) {
+    triples[t].count = score_basis(triples[t].rows, points, tolerance, nullptr);
+  });
+  std::erase_if(triples, [](const Triple &t) { return t.count == 0; });
   if (triples.empty())
     return false;
   // A known cell: only the triples whose reduced cell matches it eligible, the

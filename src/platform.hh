@@ -213,7 +213,7 @@ struct MemoryNow {
 
 //: The allocator's part only if `allocator`: on macOS it is counted block by
 //: block under the allocator's locks, 4 ms with 4 GB of shoeboxes held.
-inline MemoryNow memory_now(bool allocator = true) {
+inline MemoryNow memory_now([[maybe_unused]] bool allocator = true) {
   constexpr double kMB = 1024.0 * 1024.0;
   MemoryNow m;
 #if defined(_WIN32)

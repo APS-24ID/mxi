@@ -14,6 +14,11 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
   the three kernels as the reference (docs/gpu.md, "The threshold a row at a time
   on the device"); MXI_GPU_STAGE0, MXI_GPU_STAGE2 and MXI_GPU_FUSED choose among
   those, so they now want it.
+- Less left to one thread, for machines with many: mxi find groups one chunk of
+  frames while the next is read; mxi index scores its candidate cells, and mxi
+  refine works out its residuals, on every thread; mxi integrate keeps its
+  threads from one step to the next, and lets its shoeboxes go in parallel. The
+  same results, byte for byte (docs/outstanding.md, 110).
 
 **Changes commands**
 - mxi foreground writes foreground.rflx by default, for mxi-view --pixels, where
@@ -21,6 +26,10 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
   it. (masked.rflx is where mxi-view saves a mask.)
 
 **Fixed**
+- mxi find waited for ever, and could not be interrupted, if none of its threads
+  could open the images: it stops now, and says why.
+- mxi integrate could have taken one panel's pixel positions for another's, with
+  several sweeps or --postrefine in one run. Not seen in a result.
 - mxi foreground given a .rflx predicted nothing: it took the sweep's own
   experiment, which has no crystal. Every lattice of the file is marked now, each
   with its own profile model; and a scan not starting at image 1 whole, not only

@@ -453,24 +453,37 @@ double residuals_of(const ExperimentList &experiments,
                     std::vector<double> *out, std::int64_t only = -1) {
   if (only < 0)
     out->assign(observations.size() * 3, 0.0);
+  // Each observation's residual and its part of the sum at once, in blocks;
+  // the sum itself after, in the observations' order, so its last bit is what
+  // one thread gives. On one thread it was 0.32 s of refinement's 1.04 on 36
+  // cores, the Jacobian and the normal equations together 0.17 (Graeme's M5
+  // Ultra, 29 December).
+  const std::size_t n = observations.size();
+  std::vector<double> part(n, 0.0);
+  const std::size_t blocks = std::min<std::size_t>(n / 500 + 1, 256);
+  for_each_block(blocks, [&](std::size_t b) {
+    for (std::size_t i = block_begin(n, blocks, b);
+         i < block_begin(n, blocks, b + 1); ++i) {
+      const TargetRow &o = observations[i];
+      if (!o.active)
+        continue;
+      if (only >= 0 && o.experiment != static_cast<std::size_t>(only))
+        continue;
+      const Residual r =
+          centroid_residual(experiments[o.experiment], o.panel, o.h, o.k, o.l,
+                            o.px_fast, o.px_slow, o.z);
+      if (!r.valid)
+        continue;
+      (*out)[i * 3 + 0] = r.dx;
+      (*out)[i * 3 + 1] = r.dy;
+      (*out)[i * 3 + 2] = r.dz;
+      part[i] = o.weight[0] * r.dx * r.dx + o.weight[1] * r.dy * r.dy +
+                o.weight[2] * r.dz * r.dz;
+    }
+  });
   double total = 0.0;
-  for (std::size_t i = 0; i < observations.size(); ++i) {
-    const TargetRow &o = observations[i];
-    if (!o.active)
-      continue;
-    if (only >= 0 && o.experiment != static_cast<std::size_t>(only))
-      continue;
-    const Residual r =
-        centroid_residual(experiments[o.experiment], o.panel, o.h, o.k, o.l,
-                          o.px_fast, o.px_slow, o.z);
-    if (!r.valid)
-      continue;
-    (*out)[i * 3 + 0] = r.dx;
-    (*out)[i * 3 + 1] = r.dy;
-    (*out)[i * 3 + 2] = r.dz;
-    total += o.weight[0] * r.dx * r.dx + o.weight[1] * r.dy * r.dy +
-             o.weight[2] * r.dz * r.dz;
-  }
+  for (const double p : part)
+    total += p;
   return total;
 }
 

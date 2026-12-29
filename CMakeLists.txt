@@ -611,7 +611,9 @@ add_executable(mxi_tests
   tests/test_mask.cc
   tests/test_profile_model.cc
 )
-target_link_libraries(mxi_tests PRIVATE mxi mxi_dext mxi_decompress
+# Not mxi itself: mxi_reference links it PUBLIC, and named here too it goes on
+# the link line twice, which Apple's ld warns of. The same for mxi_program.
+target_link_libraries(mxi_tests PRIVATE mxi_dext mxi_decompress
                       mxi_signal_order mxi_spots mxi_reference)
 if(MXI_MIMALLOC)
     # The tests on the allocator the program has.
@@ -662,7 +664,10 @@ endforeach()
 # The target mxi_program, its file mxi: the target mxi is the library's.
 add_executable(mxi_program apps/mxi.cc)
 set_target_properties(mxi_program PROPERTIES OUTPUT_NAME mxi)
-target_link_libraries(mxi_program PRIVATE ${MXI_PROGRAMS} mxi)
+# mxi by way of mxi_reference, which mxi_symmetry links in any case, for the
+# headers apps/mxi.cc includes: named itself, it is linked twice (mxi_tests,
+# above).
+target_link_libraries(mxi_program PRIVATE ${MXI_PROGRAMS} mxi_reference)
 if(MXI_MIMALLOC)
     target_link_libraries(mxi_program PRIVATE mimalloc-obj)
 endif()

@@ -462,8 +462,9 @@ moved to "Closed"; 52 and 53, paused and never closed, out of it; 34, 35, 49 and
   `cudaStreamSynchronize`. The walk kernel is the default on both
   (`--gpu --whole-frame` for the three kernels): on
   Metal (M4 Max) 5.85 s against 14.3 on the 16M sweep, on CUDA (RTX 4060)
-  18.6 s against 39.9 -- still behind the Ryzen's 32 CPU threads at 16.3,
-  its frames' decompression bound by memory bandwidth. Decoding on the GPU
+  18.6 s against 39.9 -- then behind the Ryzen's 32 CPU threads at 16.3, and
+  15.2 against 37.1 with 1.3.7 -- its frames' decompression bound by memory
+  bandwidth. Decoding on the GPU
   lost on Metal (333 frames a second against 1279) and nearly tied on CUDA
   (481 against 516); not used.
 * **43.** **try -- A device for each stage**, `docs/gpu.md`. Profile fitting,

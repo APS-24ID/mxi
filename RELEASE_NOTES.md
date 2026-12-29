@@ -4,7 +4,7 @@ Newest first. Each release lists first what changes results or commands -- a
 default changed, an option renamed or gone -- then what is new, then what is
 fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
 
-## Unreleased -- since 1.3.6, for 1.3.7
+## 1.3.7 -- 29 December 2026
 
 **Changed: the files mxi process and mxi foreground write**
 - mxi process writes refined.rflx, scaled.rflx and scaled.mtz, which hold what a
@@ -20,7 +20,7 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
 **New**
 - mxi find --gpu thresholds a row at a time too: one kernel walking down each
   strip of columns with running sums, in place of three that sum every window
-  afresh. The same spots. The 16M sweep (3600 frames): 18.6 s against 39.9 on an
+  afresh. The same spots. The 16M sweep (3600 frames): 15.2 s against 37.1 on an
   RTX 4060, 5.85 against 14.3 on an M4 Max. --whole-frame, as on the CPU, keeps
   the three kernels as the reference (docs/gpu.md, "The threshold a row at a time
   on the device"); MXI_GPU_STAGE0, MXI_GPU_STAGE2 and MXI_GPU_FUSED choose among

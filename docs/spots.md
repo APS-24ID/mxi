@@ -691,7 +691,7 @@ interleaved.
 
 The GPU path decompresses every frame on the CPU and, on CUDA, uploads it
 whole: 240 ms of CPU a frame on the Ryzen with the three kernels, twice what a
-row at a time spends on everything. With the walk that sweep takes 18.6 s there
+row at a time spends on everything. With the walk that sweep takes 15.2 s there
 (and 5.85 s on an M4 Max with Metal, against 24.8 on its CPU). Decoding the
 compressed blocks on the device was written, measured and left alone: slower
 than the CPU's threads on Metal, no faster on CUDA (`docs/gpu.md`).

@@ -1197,3 +1197,9 @@ does not touch. On the card, `bench_bslz4_gpu` with 16 workers decoded 481
 frames a second against the CPU's 516; decoding on the card, and running it
 beside the CPU's workers, were considered and left alone -- too much
 machinery for the gain. `--gpu` stays opt-in; the CPU is the default.
+
+With 1.3.7's candidate (Graeme, 29 December), one chunk of frames grouped while
+the next is read, the same sweep on the same machine takes 15.2 s with the walk
+and 37.1 with `--whole-frame`: the same 164173 spots from 6743635 signal pixels,
+every count and histogram printed the same. The CPU's 16.3 s is from before that
+change and has not been timed since.

@@ -2668,11 +2668,12 @@ int run_integrate(int argc, char **argv) {
         // each into the batch before the next batch writes here.
         const std::size_t grid_size = own_grid.size();
         std::vector<double> local_store(chunk * grid_size);
-        std::vector<std::uint8_t> local_ok(chunk);
+        std::vector<std::uint8_t> local_ok(chunk), measured_foreground(chunk);
         for (std::size_t from = 0; from < which.size(); from += chunk) {
           const std::size_t to = std::min(which.size(), from + chunk);
           const double t_prepare = Timing::now();
           std::fill(local_ok.begin(), local_ok.end(), 0);
+          std::fill(measured_foreground.begin(), measured_foreground.end(), 0);
           in_parallel(to - from, [&](std::size_t n) {
             Shoebox &box = held[which[from + n]];
             if (box.data.empty())
@@ -2686,6 +2687,15 @@ int run_integrate(int argc, char **argv) {
             if (save)
               box.background.assign(box.size(),
                                     static_cast<float>(bmean.reals[row]));
+            // Whether any foreground voxel was measured, for below. Here, where
+            // every thread is at work: a box's mask read through, it was 0.28 s
+            // of the main thread's alone on the 16M sweep.
+            for (const std::uint8_t m : box.mask)
+              if ((m & shoebox_mask::kForeground) &&
+                  (m & shoebox_mask::kValid)) {
+                measured_foreground[n] = 1;
+                break;
+              }
             local_ok[n] =
                 profile_at(own, panel, static_cast<std::size_t>(q.panel),
                            q.px_fast, q.px_slow, q.z,
@@ -2716,14 +2726,7 @@ int run_integrate(int argc, char **argv) {
             // 14 November). The CPU would first say profile_off_foreground of
             // a box whose profile is also zero over the foreground, which
             // only the device knows here: rare, and named this way instead.
-            bool measured_foreground = false;
-            for (const std::uint8_t m : box.mask)
-              if ((m & shoebox_mask::kForeground) &&
-                  (m & shoebox_mask::kValid)) {
-                measured_foreground = true;
-                break;
-              }
-            if (!measured_foreground) {
+            if (!measured_foreground[n]) {
               failed(row, FitFailure::foreground_masked);
               continue;
             }

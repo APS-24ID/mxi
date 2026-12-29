@@ -54,7 +54,7 @@ class Pool {
 public:
   explicit Pool(std::size_t workers) {
     for (std::size_t w = 0; w < workers; ++w)
-      threads_.emplace_back([this] { work(); });
+      threads_.emplace_back([this, w] { work(w + 1); });
   }
   Pool(const Pool &) = delete;
   Pool &operator=(const Pool &) = delete;
@@ -69,7 +69,9 @@ public:
   }
   std::size_t workers() const { return threads_.size(); }
 
-  void run(std::size_t blocks, const std::function<void(std::size_t)> &body) {
+  //: body(block, worker): the caller is worker 0, the pool's threads from 1.
+  using Body = std::function<void(std::size_t, std::size_t)>;
+  void run(std::size_t blocks, const Body &body) {
     const std::lock_guard<std::mutex> one_job(job_mutex_); // one job at a time
     {
       const std::lock_guard<std::mutex> lock(mutex_);
@@ -92,7 +94,7 @@ public:
         Mark() { t_in_pool = true; }
         ~Mark() { t_in_pool = was; }
       } mark;
-      take_blocks();
+      take_blocks(0);
     }
     std::unique_lock<std::mutex> lock(mutex_);
     done_.wait(lock, [this] { return busy_ == 0; });
@@ -102,11 +104,11 @@ public:
   }
 
 private:
-  void take_blocks() {
+  void take_blocks(std::size_t worker) {
     try {
       for (std::size_t b = next_.fetch_add(1); b < blocks_;
            b = next_.fetch_add(1))
-        (*body_)(b);
+        (*body_)(b, worker);
     } catch (...) {
       const std::lock_guard<std::mutex> lock(mutex_);
       if (!failure_)
@@ -114,7 +116,7 @@ private:
       next_.store(blocks_); // the rest stop taking blocks
     }
   }
-  void work() {
+  void work(std::size_t worker) {
     t_in_pool = true;
     std::uint64_t seen = 0;
     for (;;) {
@@ -125,7 +127,7 @@ private:
           return;
         seen = generation_;
       }
-      take_blocks();
+      take_blocks(worker);
       {
         const std::lock_guard<std::mutex> lock(mutex_);
         --busy_;
@@ -137,7 +139,7 @@ private:
   std::vector<std::thread> threads_;
   std::mutex mutex_, job_mutex_;
   std::condition_variable wake_, done_;
-  const std::function<void(std::size_t)> *body_ = nullptr;
+  const Body *body_ = nullptr;
   std::size_t blocks_ = 0, busy_ = 0;
   std::atomic<std::size_t> next_{0};
   std::uint64_t generation_ = 0;
@@ -165,15 +167,20 @@ std::size_t parallel_threads() {
   return n > 0 ? n : hardware();
 }
 
-void for_each_block(std::size_t blocks,
-                    const std::function<void(std::size_t)> &body) {
-  const std::size_t threads = std::min(parallel_threads(), blocks);
-  if (threads <= 1 || t_in_pool) {
-    for (std::size_t b = 0; b < blocks; ++b)
-      body(b);
+void for_each_index_by_worker(
+    std::size_t n, const std::function<void(std::size_t, std::size_t)> &body) {
+  if (n <= 1 || parallel_threads() <= 1 || t_in_pool) {
+    for (std::size_t i = 0; i < n; ++i)
+      body(i, 0);
     return;
   }
-  pool(parallel_threads()).run(blocks, body);
+  pool(parallel_threads()).run(n, body);
+}
+
+void for_each_block(std::size_t blocks,
+                    const std::function<void(std::size_t)> &body) {
+  for_each_index_by_worker(blocks,
+                           [&body](std::size_t b, std::size_t) { body(b); });
 }
 
 void for_each_index(std::size_t n,

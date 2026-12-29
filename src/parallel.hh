@@ -39,4 +39,13 @@ void for_each_block(std::size_t blocks,
 void for_each_index(std::size_t n,
                     const std::function<void(std::size_t)> &body);
 
+//: body(i, worker) for every i in [0, n), one at a time as each thread comes
+//: free -- for work whose items cost much and unequally, or whose threads are
+//: not alike -- and which thread: 0 the caller, 1 to parallel_threads() - 1 the
+//: others, no two at once with the same number. It is for what a thread keeps
+//: to itself within the call, a reader or a buffer, and must not reach a
+//: result: which thread takes which i is the scheduler's.
+void for_each_index_by_worker(
+    std::size_t n, const std::function<void(std::size_t, std::size_t)> &body);
+
 } // namespace mxi

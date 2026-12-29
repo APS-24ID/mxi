@@ -49,6 +49,35 @@ TEST(the_pool_gives_the_same_sum_every_call_and_on_any_count) {
   set_parallel_threads(0);
 }
 
+TEST(each_worker_has_a_number_of_its_own) {
+  // What a thread keeps to itself within a call is found by its number, so two
+  // at once with the same one would share it; and every index is done once.
+  set_parallel_threads(4);
+  std::atomic<std::int32_t> shared{0}, beyond{0};
+  for (std::int32_t call = 0; call < 50; ++call) {
+    std::vector<std::atomic<std::int32_t>> busy(4);
+    std::vector<std::int32_t> times(200, 0);
+    for_each_index_by_worker(200, [&](std::size_t i, std::size_t worker) {
+      if (worker >= busy.size()) {
+        beyond.fetch_add(1);
+        return;
+      }
+      if (busy[worker].fetch_add(1) != 0)
+        shared.fetch_add(1);
+      ++times[i];
+      std::this_thread::yield();
+      busy[worker].fetch_sub(1);
+    });
+    for (const std::int32_t t : times)
+      check::equal(static_cast<std::int64_t>(t), 1, "each index once");
+  }
+  set_parallel_threads(0);
+  check::equal(static_cast<std::int64_t>(beyond.load()), 0,
+               "no number past the threads");
+  check::equal(static_cast<std::int64_t>(shared.load()), 0,
+               "no number held twice at once");
+}
+
 TEST(parallel_work_started_inside_a_block_runs_serially) {
   // A block that itself calls for_each_block must not wait on the pool it is
   // running in: it runs its inner work serially, and everything is done once.

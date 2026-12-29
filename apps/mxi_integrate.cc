@@ -2252,62 +2252,22 @@ int run_integrate(int argc, char **argv) {
     const std::size_t max_boxes = static_cast<std::size_t>(std::max(
         1.0, args.number("--max-boxes", static_cast<double>(default_boxes))));
 
-    //: Run `count` units of work over the pool, by index.
-    // Run body(i, worker) for i in [0, count), where worker is this call's
-    // number for the thread running it: 0 for the calling thread, 1 to n - 1
-    // for the threads started here. It is stable within one call and means
-    // nothing across calls, so anything kept per thread must be indexed by it
-    // and not by thread_local state.
+    // Run body(i, worker) for i in [0, count), a unit at a time as each thread
+    // comes free, where worker is this call's number for the thread running
+    // it: 0 for the calling thread, 1 to workers - 1 for the pool's. Anything
+    // kept per thread must be indexed by it and not by thread_local state,
+    // which outlives the call, the images and the models: the calling thread
+    // takes part in every call, and the pool's threads (parallel.cc) live as
+    // long as the program. Thread_local lane numbers were a data race once
+    // (docs/integration_history.md).
     //
-    // thread_local lane numbers were a data race. The threads are new on every
-    // call but the calling thread takes part in all of them, so its lane,
-    // chosen once, outlived the call that chose it -- while each later call's
-    // new threads were numbered from zero again. A probe caught two threads
-    // sharing lane 0 in 32 calls of a thirty image run: the calling thread did
-    // the whole of three small early calls on lane 0 and kept it. In profile
-    // learning that meant two threads adding into the same partial profiles at
-    // once. ThreadSanitizer saw nothing on that run only because the two rarely
-    // both learned a reflection in the same call.
+    // The pool's threads, not new ones: a chunk makes a dozen calls and more,
+    // one a batch of 4096 boxes in profile fitting, and each had made and
+    // joined every thread it used -- 35 of them on 36 cores (29 December). An
+    // exception in one comes back to the calling thread, as it did.
     const auto in_parallel_by_worker = [&](std::size_t count, auto &&body) {
-      if (count == 0)
-        return;
-      const std::size_t n = std::min(workers, count);
-      if (n <= 1) {
-        for (std::size_t i = 0; i < count; ++i)
-          body(i, std::size_t{0});
-        return;
-      }
-      std::atomic<std::size_t> next_unit{0};
-      std::vector<std::thread> pool;
-      pool.reserve(n - 1);
-      // An exception in a worker thread, uncaught, ended the program with no
-      // word of what went wrong ("libc++abi: terminating", Graeme's four
-      // sweeps): the first is kept, the others stop taking work, and it is
-      // thrown again on the calling thread once all have finished.
-      std::mutex failure_lock;
-      std::exception_ptr failure;
-      const auto run = [&](std::size_t worker) {
-        try {
-          for (;;) {
-            const std::size_t i = next_unit.fetch_add(1);
-            if (i >= count)
-              break;
-            body(i, worker);
-          }
-        } catch (...) {
-          const std::lock_guard<std::mutex> guard(failure_lock);
-          if (!failure)
-            failure = std::current_exception();
-          next_unit.store(count);
-        }
-      };
-      for (std::size_t t = 1; t < n; ++t)
-        pool.emplace_back(run, t);
-      run(0);
-      for (std::thread &t : pool)
-        t.join();
-      if (failure)
-        std::rethrow_exception(failure);
+      for_each_index_by_worker(
+          count, [&](std::size_t i, std::size_t worker) { body(i, worker); });
     };
     const auto in_parallel = [&](std::size_t count, auto &&body) {
       in_parallel_by_worker(count,
@@ -3017,6 +2977,15 @@ int run_integrate(int argc, char **argv) {
     if (planned.size() >= progress_from)
       progress.emplace("integrating", static_cast<double>(z_last - z_first),
                        "images");
+    // Each panel's pixel positions (pixel_mm_table) made here, on every thread.
+    // Asked for first from a box being built, on a pool thread, the table would
+    // be made by that thread alone while the others waited for it.
+    for (const Experiment &own : experiments)
+      for (std::size_t k = 0; k < own.detector.size(); ++k)
+        pixel_mm_table(own.detector[k]);
+    for (const Experiment &other : other_models)
+      for (std::size_t k = 0; k < other.detector.size(); ++k)
+        pixel_mm_table(other.detector[k]);
     t_plan = now_wall() - t_plan_start;
     while (at < planned.size() || !active.empty()) {
       if (active.empty() && at < planned.size()) {

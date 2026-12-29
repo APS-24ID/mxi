@@ -41,6 +41,7 @@
 #include "../src/untrusted.hh"
 #include "args.hh"
 #include "background.hh"
+#include "box_pool.hh"
 #include "fill_row.hh"
 #include "fit_batch.hh"
 #include "integrate.hh"
@@ -2418,6 +2419,10 @@ int run_integrate(int argc, char **argv) {
     // A held box's cells, if it was learned from: fitting uses them rather
     // than computing them again.
     std::vector<PixelCells> held_cells;
+    // The arrays of boxes done with, for the boxes to come (box_pool.hh); not
+    // with --save-shoeboxes, where every box is kept to the end.
+    BoxPool pool;
+    std::vector<Voxels> fit_background(std::max<std::size_t>(workers, 1));
     std::size_t most_held = 0;
     // A box's memory as allocated: its pixels, mask and background. The held
     // figure had counted the first two only (22 November).
@@ -2885,35 +2890,42 @@ int run_integrate(int argc, char **argv) {
         fit_on_gpu(now);
         collect_everything();
       } else
-        in_parallel(now.size(), [&](std::size_t n) {
-          fit_one(held_rows[now[n]], held[now[n]], &held_cells[now[n]]);
-        });
+        in_parallel_by_worker(
+            now.size(), [&](std::size_t n, std::size_t worker) {
+              Shoebox &box = held[now[n]];
+              // The fit writes the box's background; unless the box is saved,
+              // in an array the thread lends to one box after another.
+              if (!save)
+                box.background.swap(fit_background[worker]);
+              fit_one(held_rows[now[n]], box, &held_cells[now[n]]);
+              if (!save)
+                box.background.swap(fit_background[worker]);
+            });
       t_fit += now_wall() - t0;
       if (fit_overlaps)
         hold_overlaps(now);
-      // Let go on every thread: a box and its cells are five allocations,
-      // freed one box after another on one thread until 29 December, a million
-      // boxes a run -- part of the 0.9 s of "the chunks' rest" that 36 cores
-      // did not shorten (Graeme's M5 Ultra).
-      std::vector<std::uint8_t> gone(held.size(), 0);
-      in_parallel(kParallelBlocks, [&](std::size_t b) {
-        for (std::size_t n = block_begin(now.size(), kParallelBlocks, b);
-             n < block_begin(now.size(), kParallelBlocks, b + 1); ++n) {
+      // A box saved goes to the file, and the cells of the CPU's fits are
+      // freed, on every thread; a box not saved leaves its arrays for another.
+      if (save || !use_gpu)
+        in_parallel(now.size(), [&](std::size_t n) {
           const std::size_t k = now[n];
-          gone[k] = 1;
           if (save) {
             to_dials_convention(&held[k]);
             saved[held_rows[k]] = std::move(held[k]);
           }
-          held[k] = Shoebox{};
           held_cells[k] = PixelCells{};
-        }
-      });
-      // The rest closed up in place, in order: their arrays do not move.
+        });
+      std::vector<std::uint8_t> gone(held.size(), 0);
+      for (std::size_t k : now)
+        gone[k] = 1;
+      // The rest closed up in place, in order.
       std::size_t kept = 0;
       for (std::size_t k = 0; k < held.size(); ++k) {
-        if (gone[k])
+        if (gone[k]) {
+          if (!save)
+            pool.give(&held[k]);
           continue;
+        }
         if (kept != k) {
           held[kept] = std::move(held[k]);
           held_rows[kept] = held_rows[k];
@@ -3040,6 +3052,13 @@ int run_integrate(int argc, char **argv) {
         BoxRejection ignored = BoxRejection::kNone;
         Shoebox &box = active[first_new + i];
         const std::uint32_t own = planned[at + i].lattice;
+        if (!save) {
+          const std::int32_t *bbox = planned[at + i].bbox;
+          pool.take(static_cast<std::size_t>(bbox[1] - bbox[0]) *
+                        static_cast<std::size_t>(bbox[3] - bbox[2]) *
+                        static_cast<std::size_t>(bbox[5] - bbox[4]),
+                    &box);
+        }
         // Not cleared: every voxel is written from the frames before anything
         // reads it -- the box lies on the scan's frames and the panel, and a
         // frame that cannot be read stops the run (below).
@@ -3049,6 +3068,7 @@ int run_integrate(int argc, char **argv) {
           built[i] = 1;
         }
       });
+      pool.done();
       t_build += now_wall() - t_build_start;
       const double t_mark_start = now_wall();
       in_parallel(opening, [&](std::size_t i) {
@@ -3316,8 +3336,10 @@ int run_integrate(int argc, char **argv) {
           constexpr std::size_t kBlocks = 16;
           const std::size_t blocks =
               std::min(kBlocks, std::max<std::size_t>(count, 1));
-          // The cells each box's transform computes, kept for its fit.
-          cells_of.assign(single_pass ? count : 0, PixelCells{});
+          // The cells each box's transform computes, kept for its fit where
+          // that is the CPU's; a device computes its own.
+          const bool keep_cells = single_pass && !use_gpu;
+          cells_of.assign(keep_cells ? count : 0, PixelCells{});
           // Each lattice's own, learned from its own reflections alone.
           // Each partial set's cells empty, made as a reflection reaches one:
           // a chunk's reflections touch only the scan blocks about its frames.
@@ -3368,7 +3390,7 @@ int run_integrate(int argc, char **argv) {
                     boxes[i].size(), static_cast<float>(bmean.reals[row]));
               const Transformed t =
                   transform_shoebox(e, boxes[i], q.s1, q.phi, grids[lattice],
-                                    single_pass ? &cells_of[i] : nullptr);
+                                    keep_cells ? &cells_of[i] : nullptr);
               if (!t.valid || t.outside > 0.05)
                 continue;
               const std::size_t region =
@@ -3408,27 +3430,19 @@ int run_integrate(int argc, char **argv) {
           // its background: the fit puts the GLM's mean back, as the second
           // pass did. Then every block whose boxes have all closed is
           // finalised, and whatever that makes ready is fitted and let go.
-          std::vector<std::size_t> holding;
-          for (std::size_t i = 0; i < count; ++i)
-            if (!boxes[i].data.empty()) {
-              holding.push_back(i);
-              held_rows.push_back(rows[i]);
-              moved_to_held[i] = true;
-            }
-          const std::size_t before = held.size();
-          held.resize(before + holding.size());
-          held_cells.resize(held.size());
-          in_parallel(kParallelBlocks, [&](std::size_t b) {
-            for (std::size_t n =
-                     block_begin(holding.size(), kParallelBlocks, b);
-                 n < block_begin(holding.size(), kParallelBlocks, b + 1); ++n) {
-              const std::size_t i = holding[n];
-              std::vector<float>().swap(boxes[i].background);
-              held[before + n] = std::move(boxes[i]);
-              if (i < cells_of.size())
-                held_cells[before + n] = std::move(cells_of[i]);
-            }
-          });
+          for (std::size_t i = 0; i < count; ++i) {
+            if (boxes[i].data.empty())
+              continue;
+            if (save)
+              Voxels().swap(boxes[i].background);
+            else
+              pool.give_background(&boxes[i]);
+            held.push_back(std::move(boxes[i]));
+            held_rows.push_back(rows[i]);
+            held_cells.push_back(i < cells_of.size() ? std::move(cells_of[i])
+                                                     : PixelCells{});
+            moved_to_held[i] = true;
+          }
           finalise_closed(chunk_end);
           sample_memory(); // the boxes held at their most, before fitting
           fit_ready(false);
@@ -3460,6 +3474,10 @@ int run_integrate(int argc, char **argv) {
           to_dials_convention(&boxes[i]);
           saved[rows[i]] = std::move(boxes[i]);
         }
+      } else {
+        // Those not held: every box of two passes, and any never built.
+        for (Shoebox &box : boxes)
+          pool.give(&box);
       }
       if (at >= planned.size() && active.empty() && pass == 0 && fitting) {
         // Between the passes -- or, in one pass, at the end of the scan: the

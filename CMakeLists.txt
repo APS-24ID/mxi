@@ -588,6 +588,7 @@ add_executable(mxi_tests
   tests/test_integrate.cc
   tests/test_reference.cc
   tests/test_refl.cc
+  tests/test_box_pool.cc
   tests/test_shoebox.cc
   tests/test_summary.cc
   tests/test_postrefine.cc

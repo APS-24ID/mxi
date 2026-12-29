@@ -84,7 +84,7 @@ struct Shoebox {
   std::uint8_t flag = 0;
   Voxels data; // resized, not cleared: written whole by whoever fills it
   std::vector<std::uint8_t> mask;
-  std::vector<float> background;
+  Voxels background; // as data, so that either's memory can be the other's
 
   std::int32_t nx() const { return bbox[1] - bbox[0]; }
   std::int32_t ny() const { return bbox[3] - bbox[2]; }

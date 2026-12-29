@@ -4,7 +4,18 @@ Newest first. Each release lists first what changes results or commands -- a
 default changed, an option renamed or gone -- then what is new, then what is
 fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
 
-## Unreleased
+## Unreleased -- since 1.3.6, for 1.3.7
+
+**Changed: the files mxi process and mxi foreground write**
+- mxi process writes refined.rflx, scaled.rflx and scaled.mtz, which hold what a
+  run that succeeds found; the other steps' files are handed on in memory and
+  written only where the next step fails, where one of that name is there
+  already, or with the new --keep-all. A script that reads imported.rflx,
+  strong.rflx, indexed.rflx, integrated.rflx or symmetrized.rflx after mxi
+  process wants --keep-all (docs/process.md).
+- mxi foreground writes foreground.rflx by default, for mxi-view --pixels, where
+  it wrote masked.refl; -o NAME.refl writes the DIALS pair, foreground.expt with
+  it. (masked.rflx is where mxi-view saves a mask.)
 
 **New**
 - mxi find --gpu thresholds a row at a time too: one kernel walking down each
@@ -14,21 +25,13 @@ fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
   the three kernels as the reference (docs/gpu.md, "The threshold a row at a time
   on the device"); MXI_GPU_STAGE0, MXI_GPU_STAGE2 and MXI_GPU_FUSED choose among
   those, so they now want it.
-- mxi process writes refined.rflx, scaled.rflx and scaled.mtz, which hold what a
-  run that succeeds found; the other steps' files are handed on in memory and
-  written only where the next step fails, or with the new --keep-all. A script
-  that reads strong.rflx, indexed.rflx, integrated.rflx or symmetrized.rflx
-  after mxi process wants --keep-all (docs/process.md).
-- Less left to one thread, for machines with many: mxi find groups one chunk of
-  frames while the next is read; mxi index scores its candidate cells, and mxi
-  refine works out its residuals, on every thread; mxi integrate keeps its
-  threads from one step to the next, and a finished shoebox's memory for the
-  next. The same results, byte for byte (docs/outstanding.md, 110).
-
-**Changes commands**
-- mxi foreground writes foreground.rflx by default, for mxi-view --pixels, where
-  it wrote masked.refl; -o NAME.refl writes the DIALS pair, foreground.expt with
-  it. (masked.rflx is where mxi-view saves a mask.)
+- Faster on machines with many cores, the results the same byte for byte: mxi
+  find groups one chunk of frames while the next is read; mxi index scores its
+  candidate cells, and mxi refine works out its residuals, on every thread; mxi
+  integrate keeps its threads from one step to the next, and a finished
+  shoebox's memory for the next. With the files above, mxi process --gpu
+  --d-min-auto on the 16M sweep, images to MTZ, on a 36 core M5 Ultra: 11.8 s
+  against 15.8 (docs/outstanding.md, 110).
 
 **Fixed**
 - mxi find waited for ever, and could not be interrupted, if none of its threads

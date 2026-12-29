@@ -73,7 +73,7 @@ the outside and the CPU and the two devices are not the same program:
 
 ```
 $ mxi find --version
-mxi find 1.3.6 (Metal)
+mxi find 1.3.7 (Metal)
 ```
 
 What it prints follows `dials.find_spots`' summary, wording included, so that

@@ -141,7 +141,9 @@ disk by then: `refined.rflx` once refinement is done.
 (Graeme, 29 December. Handing the files on in memory was tried on 14 November
 and taken out the next day, 33.3 s against 33.4 on an M4 Max: every file was
 still written, and each table copied besides, on one thread. Not writing them is
-the difference, and copying a column a thread.)
+the difference, and copying a column a thread: about 1.4
+s less for the 16M sweep on an M5 Ultra, 11.8 in all, for 0.5 GB more at the
+peak.)
 
 ## When a step fails
 

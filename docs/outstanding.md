@@ -290,7 +290,9 @@ moved to "Closed"; 52 and 53, paused and never closed, out of it; 34, 35, 49 and
   reuse each other's arrays now (`src/box_pool.hh`), the masks are looked
   through in parallel, and `--timing` asks the allocator for its figures less
   often, which had been 0.4 s of "the chunks' rest": integration 6.47 s to 5.70,
-  timed without it, and its system time 16.5 s to 9.3. Left:
+  timed without it, and its system time 16.5 s to 9.3. With `mxi process`
+  writing two of its seven files (item 95), about 1.4 s more: 11.8 s in all,
+  the peak 7.1 GB where it was 6.6. Graeme: stop here. Left:
   writing `refined.rflx` and `scaled.rflx` 0.6 s and `mxi export` 0.6, each on
   one thread, the other steps' files being in memory under `mxi process` since
   (item 95);

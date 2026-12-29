@@ -2891,26 +2891,39 @@ int run_integrate(int argc, char **argv) {
       t_fit += now_wall() - t0;
       if (fit_overlaps)
         hold_overlaps(now);
-      std::vector<bool> gone(held.size(), false);
-      for (std::size_t k : now) {
-        gone[k] = true;
-        if (save) {
-          to_dials_convention(&held[k]);
-          saved[held_rows[k]] = std::move(held[k]);
+      // Let go on every thread: a box and its cells are five allocations,
+      // freed one box after another on one thread until 29 December, a million
+      // boxes a run -- part of the 0.9 s of "the chunks' rest" that 36 cores
+      // did not shorten (Graeme's M5 Ultra).
+      std::vector<std::uint8_t> gone(held.size(), 0);
+      in_parallel(kParallelBlocks, [&](std::size_t b) {
+        for (std::size_t n = block_begin(now.size(), kParallelBlocks, b);
+             n < block_begin(now.size(), kParallelBlocks, b + 1); ++n) {
+          const std::size_t k = now[n];
+          gone[k] = 1;
+          if (save) {
+            to_dials_convention(&held[k]);
+            saved[held_rows[k]] = std::move(held[k]);
+          }
+          held[k] = Shoebox{};
+          held_cells[k] = PixelCells{};
         }
+      });
+      // The rest closed up in place, in order: their arrays do not move.
+      std::size_t kept = 0;
+      for (std::size_t k = 0; k < held.size(); ++k) {
+        if (gone[k])
+          continue;
+        if (kept != k) {
+          held[kept] = std::move(held[k]);
+          held_rows[kept] = held_rows[k];
+          held_cells[kept] = std::move(held_cells[k]);
+        }
+        ++kept;
       }
-      std::vector<Shoebox> keep;
-      std::vector<std::size_t> keep_rows;
-      std::vector<PixelCells> keep_cells;
-      for (std::size_t k = 0; k < held.size(); ++k)
-        if (!gone[k]) {
-          keep.push_back(std::move(held[k]));
-          keep_rows.push_back(held_rows[k]);
-          keep_cells.push_back(std::move(held_cells[k]));
-        }
-      held.swap(keep);
-      held_rows.swap(keep_rows);
-      held_cells.swap(keep_cells);
+      held.resize(kept);
+      held_rows.resize(kept);
+      held_cells.resize(kept);
     };
     std::atomic<bool> learned_into_final{false};
 
@@ -3233,19 +3246,26 @@ int run_integrate(int argc, char **argv) {
       std::vector<Shoebox> boxes;
       std::vector<std::size_t> rows;
       {
-        std::vector<Shoebox> staying;
-        std::vector<std::size_t> staying_rows;
+        std::size_t closing = 0;
+        for (const Shoebox &box : active)
+          closing += box.bbox[5] <= chunk_end ? 1 : 0;
+        boxes.reserve(closing);
+        rows.reserve(closing);
+        std::size_t staying = 0; // closed up in place, in order
         for (std::size_t i = 0; i < active.size(); ++i) {
           if (active[i].bbox[5] <= chunk_end) {
             boxes.push_back(std::move(active[i]));
             rows.push_back(active_rows[i]);
           } else {
-            staying.push_back(std::move(active[i]));
-            staying_rows.push_back(active_rows[i]);
+            if (staying != i) {
+              active[staying] = std::move(active[i]);
+              active_rows[staying] = active_rows[i];
+            }
+            ++staying;
           }
         }
-        active.swap(staying);
-        active_rows.swap(staying_rows);
+        active.resize(staying);
+        active_rows.resize(staying);
       }
       const std::size_t count = boxes.size();
       if (progress)
@@ -3388,16 +3408,27 @@ int run_integrate(int argc, char **argv) {
           // its background: the fit puts the GLM's mean back, as the second
           // pass did. Then every block whose boxes have all closed is
           // finalised, and whatever that makes ready is fitted and let go.
-          for (std::size_t i = 0; i < count; ++i) {
-            if (boxes[i].data.empty())
-              continue;
-            std::vector<float>().swap(boxes[i].background);
-            held.push_back(std::move(boxes[i]));
-            held_rows.push_back(rows[i]);
-            held_cells.push_back(i < cells_of.size() ? std::move(cells_of[i])
-                                                     : PixelCells{});
-            moved_to_held[i] = true;
-          }
+          std::vector<std::size_t> holding;
+          for (std::size_t i = 0; i < count; ++i)
+            if (!boxes[i].data.empty()) {
+              holding.push_back(i);
+              held_rows.push_back(rows[i]);
+              moved_to_held[i] = true;
+            }
+          const std::size_t before = held.size();
+          held.resize(before + holding.size());
+          held_cells.resize(held.size());
+          in_parallel(kParallelBlocks, [&](std::size_t b) {
+            for (std::size_t n =
+                     block_begin(holding.size(), kParallelBlocks, b);
+                 n < block_begin(holding.size(), kParallelBlocks, b + 1); ++n) {
+              const std::size_t i = holding[n];
+              std::vector<float>().swap(boxes[i].background);
+              held[before + n] = std::move(boxes[i]);
+              if (i < cells_of.size())
+                held_cells[before + n] = std::move(cells_of[i]);
+            }
+          });
           finalise_closed(chunk_end);
           sample_memory(); // the boxes held at their most, before fitting
           fit_ready(false);

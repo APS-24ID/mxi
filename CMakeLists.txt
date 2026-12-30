@@ -114,7 +114,8 @@ if(MXI_FFTW)
                   PATHS /opt/homebrew /usr/local /opt/local
                   PATH_SUFFIXES include)
         if(FFTW3_LIBRARY AND FFTW3_INCLUDE_DIR)
-            add_library(mxi_fftw INTERFACE)
+            # Imported, so that the check for its threads below can link it.
+            add_library(mxi_fftw INTERFACE IMPORTED)
             target_link_libraries(mxi_fftw INTERFACE ${FFTW3_LIBRARY})
             target_include_directories(mxi_fftw INTERFACE ${FFTW3_INCLUDE_DIR})
             set(MXI_FFTW_TARGET mxi_fftw)
@@ -128,20 +129,48 @@ if(MXI_FFTW)
                 "-DFFTW3_INCLUDE_DIR=<path to fftw3.h>. Configure without "
                 "-DMXI_FFTW=ON to use the built-in transform.")
     endif()
-    # FFTW's own threading, if it was built with any. Two flavours exist and
-    # either will do: fftw3_threads is pthreads, fftw3_omp is OpenMP. Debian
-    # ships the second, Homebrew the first. Absent both, the transform runs on
-    # one thread and everything still works.
-    find_library(FFTW3_THREADS_LIBRARY NAMES fftw3_threads fftw3_omp
-                 HINTS ENV FFTW_ROOT ENV HOMEBREW_PREFIX
-                 PATHS /opt/homebrew /usr/local /opt/local
-                 PATH_SUFFIXES lib)
-    if(FFTW3_THREADS_LIBRARY)
+    # FFTW's own threading, if it was built with any. Three ways of it: within
+    # the library itself (WITH_COMBINED_THREADS, which is how vcpkg builds it,
+    # and so the releases), or beside it as fftw3_threads, which is pthreads, or
+    # fftw3_omp, which is OpenMP. Debian ships the last two, Homebrew
+    # fftw3_threads. The library itself is asked first: beside vcpkg's, the
+    # system's threads would be another FFTW's. Only the second and third had
+    # been looked for, so that 1.3.7 as released ran its transform on one
+    # thread, and said so here and nowhere else (Graeme's Mac, 29 December:
+    # mxi index 0.87 s where his own build took 0.37).
+    #
+    # Absent all three, the transform runs on one thread and everything still
+    # works -- unless MXI_FFTW_REQUIRE_THREADS, which the releases give.
+    include(CheckCXXSourceCompiles)
+    find_package(Threads REQUIRED)
+    set(CMAKE_REQUIRED_LIBRARIES ${MXI_FFTW_TARGET} Threads::Threads)
+    check_cxx_source_compiles("
+#include <fftw3.h>
+int main() { return fftw_init_threads() != 0 ? 0 : 1; }
+" MXI_FFTW_HAS_THREADS)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+    if(NOT MXI_FFTW_HAS_THREADS)
+        find_library(FFTW3_THREADS_LIBRARY NAMES fftw3_threads fftw3_omp
+                     HINTS ENV FFTW_ROOT ENV HOMEBREW_PREFIX
+                     PATHS /opt/homebrew /usr/local /opt/local
+                     PATH_SUFFIXES lib)
+    endif()
+    option(MXI_FFTW_REQUIRE_THREADS
+           "Refuse an FFTW with no threads, rather than transform on one" OFF)
+    if(MXI_FFTW_HAS_THREADS)
+        message(STATUS "FFT: FFTW (${MXI_FFTW_TARGET}), threaded, its threads "
+                       "within it")
+    elseif(FFTW3_THREADS_LIBRARY)
         message(STATUS "FFT: FFTW (${MXI_FFTW_TARGET}), threaded via "
                        "${FFTW3_THREADS_LIBRARY}")
+    elseif(MXI_FFTW_REQUIRE_THREADS)
+        message(FATAL_ERROR
+                "MXI_FFTW_REQUIRE_THREADS is on, and this FFTW has no threads: "
+                "no fftw_init_threads in it, and no fftw3_threads or fftw3_omp "
+                "beside it")
     else()
         message(STATUS "FFT: FFTW (${MXI_FFTW_TARGET}), single threaded -- "
-                       "no fftw3_threads or fftw3_omp found")
+                       "none within it, no fftw3_threads or fftw3_omp found")
     endif()
 else()
     message(STATUS "FFT: the built-in radix-2; -DMXI_FFTW=ON for FFTW")
@@ -218,12 +247,12 @@ if(MXI_FFTW)
     # executable that links mxi, not only inside the archive.
     target_compile_definitions(mxi PUBLIC MXI_USE_FFTW)
     target_link_libraries(mxi PUBLIC ${MXI_FFTW_TARGET})
-    if(FFTW3_THREADS_LIBRARY)
+    if(MXI_FFTW_HAS_THREADS)
+        target_compile_definitions(mxi PRIVATE MXI_FFTW_THREADS)
+    elseif(FFTW3_THREADS_LIBRARY)
         # Before the main library on the link line, as FFTW asks.
         target_link_libraries(mxi PUBLIC ${FFTW3_THREADS_LIBRARY})
         target_compile_definitions(mxi PRIVATE MXI_FFTW_THREADS)
-        find_package(Threads REQUIRED)
-        target_link_libraries(mxi PUBLIC Threads::Threads)
     endif()
 endif()
 # Always: src/parallel.cc runs std::threads, FFTW's threads or not.

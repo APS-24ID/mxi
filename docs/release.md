@@ -97,7 +97,10 @@ transform: a vcpkg feature, `fftw` (`vcpkg.json`), asked for with
 later, so the program as released is distributed under the GPL's terms as a
 whole -- a modest commitment, every part's source being open. A build without
 FFTW (the default, `-DMXI_FFTW=OFF`) uses the built-in transform and is BSD
-with the notices below.
+with the notices below. The builds give `-DMXI_FFTW_REQUIRE_THREADS=ON` too, so
+that an FFTW whose threads are not found stops them: 1.3.7's went out with the
+transform on one thread, half a second of `mxi index` on 36 cores, and only a
+line of the configure step's log said so.
 
 The code linked into the program comes with its notices, in each archive's
 `licenses/`: gemmi (MPL-2.0, its source in the source archive), bitshuffle

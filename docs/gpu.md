@@ -481,8 +481,11 @@ indexing, 42.5 per cent of a 1.069 second run. Two things are left in it.
 **FFTW's own threading**, on where FFTW was built with it, as many threads as
 the command's `-j` (once `--fft-threads`, before every command took one count
 of threads, APS-24ID/mxi#1). Debian ships `libfftw3_omp` and Homebrew `libfftw3_threads`;
-either will do and the build reports which it found, or says it found neither
-and runs on one thread.
+either will do; vcpkg, whose FFTW the releases have, builds the threads into
+`libfftw3` itself, which is looked at first (since 1.3.7, whose release had
+found neither library and ran on one thread). The build reports which it found,
+or says it found none and runs on one thread; with `-DMXI_FFTW_REQUIRE_THREADS=ON`,
+as the releases are built, it refuses.
 
 **A real-to-complex transform.** The grid is filled by adding 1.0 at each
 reciprocal lattice point and nothing else, so its imaginary part is zero

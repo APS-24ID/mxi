@@ -81,7 +81,7 @@ jobs:
           -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
           -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/vcpkg/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=x64-windows-static
-          -DVCPKG_MANIFEST_FEATURES=fftw -DMXI_FFTW=ON
+          -DVCPKG_MANIFEST_FEATURES=fftw -DMXI_FFTW=ON -DMXI_FFTW_REQUIRE_THREADS=ON
           -DMXI_VERSION_LABEL="$MXI_LABEL"
       - name: Build
         run: cmake --build build

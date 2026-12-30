@@ -157,7 +157,7 @@ jobs:
           -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/vcpkg/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
           -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
-          -DVCPKG_MANIFEST_FEATURES=fftw -DMXI_FFTW=ON
+          -DVCPKG_MANIFEST_FEATURES=fftw -DMXI_FFTW=ON -DMXI_FFTW_REQUIRE_THREADS=ON
           -DMXI_CUDA=${{ matrix.cuda }} -DCMAKE_CUDA_ARCHITECTURES="${{ matrix.cuda_architectures || '90' }}"
           -DMXI_VERSION_LABEL="$MXI_LABEL"
       - name: Build
@@ -252,7 +252,7 @@ jobs:
           -DVCPKG_OVERLAY_TRIPLETS="$GITHUB_WORKSPACE/cmake/triplets"
           -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
           -DCMAKE_CXX_FLAGS="-Werror=unguarded-availability-new"
-          -DVCPKG_MANIFEST_FEATURES=fftw -DMXI_FFTW=ON
+          -DVCPKG_MANIFEST_FEATURES=fftw -DMXI_FFTW=ON -DMXI_FFTW_REQUIRE_THREADS=ON
           -DMXI_METAL=ON -DMETAL_CPP_DIR="$METAL_CPP_DIR"
           -DMXI_VERSION_LABEL="$MXI_LABEL"
       - name: Build

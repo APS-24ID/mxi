@@ -4,6 +4,16 @@ Newest first. Each release lists first what changes results or commands -- a
 default changed, an option renamed or gone -- then what is new, then what is
 fixed. The tag of each (`git tag -n99 v1.0.5`) carries the same summary.
 
+## Unreleased -- since 1.3.7
+
+**Fixed**
+- The releases' mxi index ran its Fourier transform on one thread, whatever -j:
+  vcpkg builds FFTW's threads into the library itself, and the build looked only
+  for a library of them beside it. mxi index on the 16M sweep, on a 36 core M5
+  Ultra: 0.87 s as released, 0.37 built by hand with Homebrew's FFTW. The
+  release builds now refuse an FFTW without threads. A build by hand with
+  Homebrew's or Debian's was not affected.
+
 ## 1.3.7 -- 29 December 2026
 
 **Changed: the files mxi process and mxi foreground write**
